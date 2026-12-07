@@ -1320,7 +1320,9 @@ export async function unsubscribeConfirmEvents() {
     if (confirmUnsubscribe) {
         console.log("[SSE-FASE-2][CANCELAR-SUBSCRIÇÃO] Cancelando subscrição ativa...");
         try {
-            await pb.collection('confirm_events').unsubscribe('*');
+            if (typeof confirmUnsubscribe === 'function') {
+                await confirmUnsubscribe();
+            }
             confirmUnsubscribe = null;
             console.log("[SSE-FASE-2][SUCESSO] Subscrição cancelada com sucesso.");
         } catch (err) {
@@ -2912,6 +2914,425 @@ export async function saveConfirmClientProfile({ idCode = '', name = '', nuit = 
     } catch (err) {
         console.warn('[CLIENT-DB] Aviso ao guardar NUIT/Morada no PocketBase:', err.message);
         return null;
+    }
+}
+
+// --- SISTEMA DE SENHAS / FILA DE ATENDIMENTO EM TEMPO REAL (CONFIRM) ---
+let queueUnsubscribe = null;
+
+export function getTodayQueueDateKey() {
+    const d = new Date();
+    const yyyy = d.getFullYear();
+    const mm = String(d.getMonth() + 1).padStart(2, '0');
+    const dd = String(d.getDate()).padStart(2, '0');
+    return `${yyyy}-${mm}-${dd}`;
+}
+
+export async function listQueueTickets(dateKey = getTodayQueueDateKey()) {
+    const sheetKey = `QUEUE_${dateKey}`;
+    try {
+        const events = await pb.collection('confirm_events').getFullList({
+            filter: `sheet_id = "${sheetKey}"`,
+            sort: 'created'
+        });
+
+        const map = new Map();
+        (events || []).forEach(ev => {
+            const p = ev.payload || {};
+            if (ev.type === 'QUEUE_TICKET_CREATE') {
+                const ticketId = p.ticketId || ev.id;
+                map.set(ticketId, {
+                    ...p,
+                    ticketId,
+                    _recordId: ev.id,
+                    createdAt: p.createdAt || ev.created
+                });
+            } else if (ev.type === 'QUEUE_TICKET_UPDATE') {
+                const ticketId = p.ticketId;
+                if (ticketId && map.has(ticketId)) {
+                    const prev = map.get(ticketId);
+                    map.set(ticketId, {
+                        ...prev,
+                        ...p,
+                        ticketId,
+                        _recordId: prev._recordId
+                    });
+                }
+            }
+        });
+
+        return Array.from(map.values());
+    } catch (err) {
+        console.error('[QUEUE-API] Erro ao listar senhas do dia:', err);
+        return [];
+    }
+}
+
+export async function createQueueTicket(ticketInput) {
+    const dateKey = getTodayQueueDateKey();
+    const sheetKey = `QUEUE_${dateKey}`;
+    const existing = await listQueueTickets(dateKey);
+
+    // Anti-duplicação: impedir 2 senhas ativas para o mesmo cliente no mesmo projeto
+    const norm = (s) => String(s || '').trim().toUpperCase();
+    const dup = existing.find(t =>
+        (t.status === 'WAITING' || t.status === 'CALLING') &&
+        norm(t.projectName) === norm(ticketInput.projectName) &&
+        (
+            (ticketInput.clientCode && norm(t.clientCode) === norm(ticketInput.clientCode)) ||
+            (ticketInput.clientName && norm(t.clientName) === norm(ticketInput.clientName))
+        )
+    );
+    if (dup) {
+        const err = new Error(`Este cliente já possui a senha ativa ${dup.ticketCode} (${dup.status === 'CALLING' ? 'Em Atendimento' : 'Aguardando'}).`);
+        err.code = 'DUPLICATE_TICKET';
+        err.existingTicket = dup;
+        throw err;
+    }
+
+    const prefixMap = {
+        URGENTE: 'U',
+        PRIORITARIO: 'P',
+        LEVANTAMENTO: 'L',
+        NORMAL: 'N'
+    };
+    const priority = prefixMap[ticketInput.priority] ? ticketInput.priority : 'NORMAL';
+    const user = pb.authStore.model;
+    const userRole = (user?.role || 'USER').toUpperCase();
+    if (priority === 'URGENTE' && userRole !== 'ADMIN') {
+        throw new Error('Apenas administradores podem emitir senhas Urgente / VIP.');
+    }
+    const prefix = prefixMap[priority];
+
+    // Calcular próxima sequência diária para este prefixo
+    const samePrefixCount = existing.filter(t => t.prefix === prefix).length;
+    const seq = samePrefixCount + 1;
+    const ticketCode = `${prefix}-${String(seq).padStart(3, '0')}`;
+    const ticketId = `${dateKey}_${ticketCode}_${Date.now().toString(36)}`;
+
+    const nowIso = new Date().toISOString();
+    const projectsArr = Array.isArray(ticketInput.projects) && ticketInput.projects.length > 0
+        ? ticketInput.projects
+        : [{
+            projectId: ticketInput.projectId || '',
+            projectName: String(ticketInput.projectName || '').trim(),
+            sheetId: ticketInput.sheetId || '',
+            folderId: ticketInput.folderId || '',
+            clientNo: String(ticketInput.clientNo || '').trim(),
+            clientCode: String(ticketInput.clientCode || '').trim(),
+            clientStatus: String(ticketInput.clientStatus || '').trim()
+        }];
+
+    const payload = {
+        ticketId,
+        ticketCode,
+        prefix,
+        sequence: seq,
+        dateKey,
+        priority,
+        priorityReason: String(ticketInput.priorityReason || '').trim(),
+        projectId: projectsArr[0].projectId || ticketInput.projectId || '',
+        projectName: projectsArr.map(p => p.projectName).filter(Boolean).join(', ') || String(ticketInput.projectName || '').trim(),
+        sheetId: projectsArr[0].sheetId || ticketInput.sheetId || '',
+        folderId: projectsArr[0].folderId || ticketInput.folderId || '',
+        projects: projectsArr,
+        clientNo: String(ticketInput.clientNo || projectsArr[0].clientNo || '').trim(),
+        clientCode: String(ticketInput.clientCode || projectsArr[0].clientCode || '').trim(),
+        clientName: String(ticketInput.clientName || '').trim(),
+        clientPhone: String(ticketInput.clientPhone || '').trim(),
+        clientStatus: String(ticketInput.clientStatus || projectsArr[0].clientStatus || '').trim(),
+        notes: String(ticketInput.notes || '').trim(),
+        status: 'WAITING',
+        deskName: '',
+        createdAt: nowIso,
+        createdBy: user?.name || user?.email || 'Receção',
+        createdById: user?.id || '',
+        attendantId: '',
+        attendantName: '',
+        calledAt: '',
+        finishedAt: ''
+    };
+
+    const rec = await pb.collection('confirm_events').create({
+        sheet_id: sheetKey,
+        row_index: seq,
+        type: 'QUEUE_TICKET_CREATE',
+        payload,
+        user: user?.id || null
+    });
+
+    return {
+        ...payload,
+        _recordId: rec.id
+    };
+}
+
+export async function updateQueueTicket(ticket, patch = {}) {
+    if (!ticket || !ticket.ticketId) return null;
+    const dateKey = ticket.dateKey || getTodayQueueDateKey();
+    const sheetKey = `QUEUE_${dateKey}`;
+    const user = pb.authStore.model;
+
+    const updatedPayload = {
+        ...ticket,
+        ...patch,
+        updatedAt: new Date().toISOString()
+    };
+    delete updatedPayload._recordId;
+
+    // Tentar atualizar diretamente o registo original; se regra de update estiver fechada no PB, registar evento de atualização
+    if (ticket._recordId) {
+        try {
+            await pb.collection('confirm_events').update(ticket._recordId, {
+                payload: updatedPayload
+            });
+            return { ...updatedPayload, _recordId: ticket._recordId };
+        } catch (_) {
+            // Fallback append-only seguro
+        }
+    }
+
+    await pb.collection('confirm_events').create({
+        sheet_id: sheetKey,
+        row_index: ticket.sequence || 0,
+        type: 'QUEUE_TICKET_UPDATE',
+        payload: {
+            ticketId: ticket.ticketId,
+            ...patch,
+            updatedAt: updatedPayload.updatedAt
+        },
+        user: user?.id || null
+    });
+
+    return { ...updatedPayload, _recordId: ticket._recordId };
+}
+
+export async function subscribeQueueEvents(dateKey, callback) {
+    await unsubscribeQueueEvents();
+    const sheetKey = `QUEUE_${dateKey || getTodayQueueDateKey()}`;
+    try {
+        queueUnsubscribe = await pb.collection('confirm_events').subscribe('*', function (e) {
+            if (e?.record?.sheet_id === sheetKey) {
+                callback(e);
+            }
+        });
+    } catch (err) {
+        console.warn('[QUEUE-SSE] Erro ao subscrever fila em tempo real:', err.message);
+    }
+}
+
+export async function unsubscribeQueueEvents() {
+    if (queueUnsubscribe) {
+        try {
+            if (typeof queueUnsubscribe === 'function') {
+                await queueUnsubscribe();
+            }
+        } catch (_) {}
+        queueUnsubscribe = null;
+    }
+}
+
+// --- GRUPOS DE EQUIPA & ATRIBUIÇÃO DE UTILIZADORES POR CONTENTOR (CONFIRM) ---
+const TEAMS_SHEET_KEY = 'CONFIRM_TEAMS_CONFIG';
+const ASSIGNMENTS_SHEET_KEY = 'CONFIRM_PROJECT_ASSIGNMENTS';
+
+export async function listConfirmTeamGroups() {
+    try {
+        const events = await pb.collection('confirm_events').getFullList({
+            filter: `sheet_id = "${TEAMS_SHEET_KEY}" && type = "TEAM_GROUPS_SAVE"`,
+            sort: '-created'
+        });
+        if (events && events.length > 0 && Array.isArray(events[0].payload?.groups)) {
+            state.confirm.teamGroups = events[0].payload.groups;
+            return state.confirm.teamGroups;
+        }
+        state.confirm.teamGroups = [];
+        return [];
+    } catch (err) {
+        console.warn('[ASSIGN-API] Erro ao carregar grupos de equipa:', err.message);
+        return state.confirm?.teamGroups || [];
+    }
+}
+
+export async function saveConfirmTeamGroups(groups) {
+    const user = pb.authStore.model;
+    const cleanGroups = Array.isArray(groups) ? groups : [];
+    const payload = {
+        groups: cleanGroups,
+        updatedAt: new Date().toISOString(),
+        updatedBy: user?.name || user?.email || 'Admin'
+    };
+    await pb.collection('confirm_events').create({
+        sheet_id: TEAMS_SHEET_KEY,
+        row_index: 0,
+        type: 'TEAM_GROUPS_SAVE',
+        payload,
+        user: user?.id || null
+    });
+    if (!state.confirm) state.confirm = {};
+    state.confirm.teamGroups = cleanGroups;
+    return cleanGroups;
+}
+
+export async function listProjectAssignments() {
+    try {
+        const events = await pb.collection('confirm_events').getFullList({
+            filter: `sheet_id = "${ASSIGNMENTS_SHEET_KEY}" && type = "PROJECT_ASSIGNMENT_SAVE"`,
+            sort: 'created'
+        });
+        const map = {};
+        (events || []).forEach(ev => {
+            const p = ev.payload || {};
+            if (p.projectId) {
+                map[p.projectId] = p;
+            }
+            if (p.sheetId) {
+                map[`sheet:${p.sheetId}`] = p;
+            }
+        });
+        if (!state.confirm) state.confirm = {};
+        state.confirm.projectAssignments = map;
+        return map;
+    } catch (err) {
+        console.warn('[ASSIGN-API] Erro ao carregar atribuições de contentores:', err.message);
+        return state.confirm?.projectAssignments || {};
+    }
+}
+
+export async function saveProjectAssignment({
+    projectId,
+    sheetId = '',
+    projectName = '',
+    ownerId = '',
+    ownerName = '',
+    groupId = '',
+    groupName = '',
+    groupCoverageApproved = false,
+    coverageReason = '',
+    coverageApprovedBy = '',
+    coverageApprovedAt = ''
+}) {
+    if (!projectId && !sheetId) return null;
+    const user = pb.authStore.model;
+    const approved = Boolean(groupCoverageApproved);
+    const payload = {
+        projectId: String(projectId || '').trim(),
+        sheetId: String(sheetId || '').trim(),
+        projectName: String(projectName || '').trim(),
+        ownerId: String(ownerId || '').trim(),
+        ownerName: String(ownerName || '').trim(),
+        groupId: String(groupId || '').trim(),
+        groupName: String(groupName || '').trim(),
+        groupCoverageApproved: approved,
+        coverageReason: approved ? String(coverageReason || '').trim() : '',
+        coverageApprovedBy: approved ? (String(coverageApprovedBy || '').trim() || user?.name || user?.email || 'Admin') : '',
+        coverageApprovedAt: approved ? (coverageApprovedAt || new Date().toISOString()) : '',
+        updatedAt: new Date().toISOString(),
+        updatedBy: user?.name || user?.email || 'Admin'
+    };
+
+    await pb.collection('confirm_events').create({
+        sheet_id: ASSIGNMENTS_SHEET_KEY,
+        row_index: 0,
+        type: 'PROJECT_ASSIGNMENT_SAVE',
+        payload,
+        user: user?.id || null
+    });
+
+    if (!state.confirm) state.confirm = {};
+    if (!state.confirm.projectAssignments) state.confirm.projectAssignments = {};
+    if (payload.projectId) state.confirm.projectAssignments[payload.projectId] = payload;
+    if (payload.sheetId) state.confirm.projectAssignments[`sheet:${payload.sheetId}`] = payload;
+    return payload;
+}
+
+const COVERAGE_REQUESTS_SHEET_KEY = 'CONFIRM_COVERAGE_REQUESTS';
+
+export async function listCoverageRequests() {
+    try {
+        const events = await pb.collection('confirm_events').getFullList({
+            filter: `sheet_id = "${COVERAGE_REQUESTS_SHEET_KEY}" && type = "COVERAGE_REQUEST_SAVE"`,
+            sort: 'created'
+        });
+        const byId = {};
+        (events || []).forEach(ev => {
+            const p = ev.payload || {};
+            if (p.id) {
+                byId[p.id] = p;
+            }
+        });
+        const list = Object.values(byId).sort((a, b) => String(b.createdAt || '').localeCompare(String(a.createdAt || '')));
+        if (!state.confirm) state.confirm = {};
+        state.confirm.coverageRequests = list;
+        return list;
+    } catch (err) {
+        console.warn('[COVERAGE-API] Erro ao carregar pedidos de cobertura:', err.message);
+        return state.confirm?.coverageRequests || [];
+    }
+}
+
+export async function saveCoverageRequest(reqData) {
+    const user = pb.authStore.model;
+    const nowIso = new Date().toISOString();
+    const payload = {
+        id: reqData.id || ('cov_' + Date.now().toString(36) + '_' + Math.random().toString(36).slice(2, 6)),
+        projectId: String(reqData.projectId || '').trim(),
+        sheetId: String(reqData.sheetId || '').trim(),
+        projectName: String(reqData.projectName || '').trim(),
+        ownerId: String(reqData.ownerId || '').trim(),
+        ownerName: String(reqData.ownerName || '').trim(),
+        groupId: String(reqData.groupId || '').trim(),
+        groupName: String(reqData.groupName || '').trim(),
+        requestedById: String(reqData.requestedById || user?.id || '').trim(),
+        requestedByName: String(reqData.requestedByName || user?.name || user?.email || 'Utilizador').trim(),
+        reason: String(reqData.reason || '').trim(),
+        status: reqData.status || 'PENDING',
+        createdAt: reqData.createdAt || nowIso,
+        resolvedBy: reqData.resolvedBy || '',
+        resolvedAt: reqData.resolvedAt || ''
+    };
+
+    await pb.collection('confirm_events').create({
+        sheet_id: COVERAGE_REQUESTS_SHEET_KEY,
+        row_index: 0,
+        type: 'COVERAGE_REQUEST_SAVE',
+        payload,
+        user: user?.id || null
+    });
+
+    if (!state.confirm) state.confirm = {};
+    const existing = Array.isArray(state.confirm.coverageRequests) ? state.confirm.coverageRequests : [];
+    const idx = existing.findIndex(r => r.id === payload.id);
+    if (idx !== -1) existing[idx] = payload;
+    else existing.unshift(payload);
+    state.confirm.coverageRequests = existing;
+    return payload;
+}
+
+let governanceUnsubscribe = null;
+
+export async function subscribeGovernanceEvents(callback) {
+    await unsubscribeGovernanceEvents();
+    const watchedSheets = new Set([TEAMS_SHEET_KEY, ASSIGNMENTS_SHEET_KEY, COVERAGE_REQUESTS_SHEET_KEY]);
+    try {
+        governanceUnsubscribe = await pb.collection('confirm_events').subscribe('*', function (e) {
+            const rec = e?.record;
+            if (!rec || !watchedSheets.has(rec.sheet_id)) return;
+            callback(rec);
+        });
+    } catch (err) {
+        console.warn('[GOVERNANCE-SSE] Erro ao subscrever eventos de grupos/atribuições/coberturas:', err.message);
+    }
+}
+
+export async function unsubscribeGovernanceEvents() {
+    if (governanceUnsubscribe) {
+        try {
+            if (typeof governanceUnsubscribe === 'function') {
+                await governanceUnsubscribe();
+            }
+        } catch (_) {}
+        governanceUnsubscribe = null;
     }
 }
 

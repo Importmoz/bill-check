@@ -10,6 +10,10 @@
             <button onclick="showHub()" class="px-6 py-2.5 bg-gray-100 text-gray-700 font-bold text-xs uppercase tracking-widest rounded-xl hover:bg-gray-200 transition-colors">
                 Voltar ao Hub
             </button>
+            <button onclick="window.openTeamGroupsModal()" class="px-5 py-2.5 bg-indigo-50 hover:bg-indigo-100 text-indigo-700 border border-indigo-200 font-bold text-xs uppercase tracking-widest rounded-xl transition-all flex items-center gap-2 cursor-pointer">
+                <span>👥</span>
+                <span>Grupos de Equipa</span>
+            </button>
             <button onclick="ui.openUserModal()" class="px-6 py-2.5 bg-black text-white font-bold text-xs uppercase tracking-widest rounded-xl shadow-lg hover:shadow-none hover:translate-y-1 transition-all flex items-center gap-2">
                 <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M16 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"></path><circle cx="8.5" cy="7" r="4"></circle><line x1="20" y1="8" x2="20" y2="14"></line><line x1="23" y1="11" x2="17" y2="11"></line></svg>
                 Novo Utilizador
@@ -98,6 +102,189 @@
                 <button type="button" onclick="ui.savePrinterSettings()" class="px-6 py-2.5 bg-black hover:bg-gray-800 text-white font-bold text-xs uppercase tracking-widest rounded-xl shadow-lg transition-all flex items-center gap-2 cursor-pointer">
                     Guardar Definições
                 </button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Card Matriz de Permissões do Módulo CONFIRM -->
+    <div class="mt-8 bg-white rounded-3xl border-2 border-gray-200 overflow-hidden shadow-sm p-8">
+        <div class="flex flex-col md:flex-row md:items-center justify-between pb-6 border-b-2 border-gray-100 gap-4">
+            <div class="flex items-center gap-4">
+                <div class="w-12 h-12 rounded-2xl bg-amber-50 border border-amber-200 text-amber-600 flex items-center justify-center font-black">
+                    <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"></path><path d="m9 12 2 2 4-4"></path></svg>
+                </div>
+                <div>
+                    <h2 class="text-xl font-black text-gray-900 uppercase tracking-tight">Matriz de Permissões — Módulo CONFIRM</h2>
+                    <p class="text-gray-500 text-xs font-bold uppercase tracking-widest mt-0.5">Regras de Acesso por Nível de Utilizador (USER_L1 • USER_L2 • ADMIN)</p>
+                </div>
+            </div>
+            <div class="flex flex-wrap items-center gap-2">
+                <span class="px-3 py-1 rounded-xl text-[10px] font-black uppercase bg-gray-100 text-gray-700 border border-gray-200">👤 USER_L1 (Nível 1)</span>
+                <span class="px-3 py-1 rounded-xl text-[10px] font-black uppercase bg-blue-50 text-blue-700 border border-blue-200">👥 USER_L2 (Nível 2)</span>
+                <span class="px-3 py-1 rounded-xl text-[10px] font-black uppercase bg-amber-50 text-amber-800 border border-amber-200">👑 ADMIN</span>
+            </div>
+        </div>
+
+        <!-- Regra de Responsabilidade por Contentor -->
+        <div class="mt-5 mb-6 p-4 rounded-2xl bg-slate-50 border border-slate-200 text-xs text-slate-700 flex flex-col md:flex-row md:items-center justify-between gap-3">
+            <div>
+                <p class="font-black uppercase text-[10px] text-slate-500 tracking-wider mb-1">Regra de Acesso por Contentor (Responsável & Grupo)</p>
+                <p class="font-medium">
+                    <strong>Antes da Descarga (Modo B):</strong> Todos os contentores são visíveis, mas apenas o <strong>Responsável Principal</strong> ou <strong>ADMIN</strong> pode editar. Colegas do mesmo <strong>Grupo</strong> precisam de <strong>autorização expressa do ADMIN</strong> (via <em>Pedido de Cobertura</em>) para preencher em substituição.
+                    <span class="mx-1.5 text-slate-300">|</span>
+                    <strong>Após Data de Descarga (Modo C):</strong> Edição aberta para os operadores conforme o seu nível abaixo.
+                </p>
+            </div>
+        </div>
+
+        <div class="grid grid-cols-1 lg:grid-cols-2 gap-6">
+            <!-- 1. Gestão de Projetos & Contentores -->
+            <div class="border border-gray-200 rounded-2xl overflow-hidden">
+                <div class="bg-gray-50 px-4 py-3 border-b border-gray-200 font-black text-xs uppercase tracking-wider text-gray-800">
+                    1. Gestão de Projetos & Contentores
+                </div>
+                <table class="w-full text-left text-xs">
+                    <thead>
+                        <tr class="border-b border-gray-100 text-[10px] font-black uppercase text-gray-400">
+                            <th class="px-4 py-2.5">Função</th>
+                            <th class="px-2 py-2.5 text-center w-14">L1</th>
+                            <th class="px-2 py-2.5 text-center w-14">L2</th>
+                            <th class="px-2 py-2.5 text-center w-14">ADM</th>
+                        </tr>
+                    </thead>
+                    <tbody class="divide-y divide-gray-100 font-semibold text-gray-700">
+                        <tr><td class="px-4 py-2">Ver contentores (Meus / Meu Grupo / Todos)</td><td class="text-center">✅</td><td class="text-center">✅</td><td class="text-center">✅</td></tr>
+                        <tr><td class="px-4 py-2">Criar / Editar / Eliminar Projeto</td><td class="text-center text-gray-300">❌</td><td class="text-center text-gray-300">❌</td><td class="text-center">✅</td></tr>
+                        <tr><td class="px-4 py-2">Definir Responsável Principal e Grupo do Contentor</td><td class="text-center text-gray-300">❌</td><td class="text-center text-gray-300">❌</td><td class="text-center">✅</td></tr>
+                        <tr class="bg-blue-50/40"><td class="px-4 py-2 font-bold text-gray-900">Definir / Alterar Data de Descarga do Contentor</td><td class="text-center text-gray-300">❌</td><td class="text-center">✅</td><td class="text-center">✅</td></tr>
+                        <tr><td class="px-4 py-2">Gerir Grupos de Cobertura (👥 Grupos)</td><td class="text-center text-gray-300">❌</td><td class="text-center text-gray-300">❌</td><td class="text-center">✅</td></tr>
+                        <tr><td class="px-4 py-2">Fixar / Favoritar Projetos</td><td class="text-center">✅</td><td class="text-center">✅</td><td class="text-center">✅</td></tr>
+                    </tbody>
+                </table>
+            </div>
+
+            <!-- 2. Lista de Clientes & Relatórios -->
+            <div class="border border-gray-200 rounded-2xl overflow-hidden">
+                <div class="bg-gray-50 px-4 py-3 border-b border-gray-200 font-black text-xs uppercase tracking-wider text-gray-800">
+                    2. Lista de Clientes & Relatórios
+                </div>
+                <table class="w-full text-left text-xs">
+                    <thead>
+                        <tr class="border-b border-gray-100 text-[10px] font-black uppercase text-gray-400">
+                            <th class="px-4 py-2.5">Função</th>
+                            <th class="px-2 py-2.5 text-center w-14">L1</th>
+                            <th class="px-2 py-2.5 text-center w-14">L2</th>
+                            <th class="px-2 py-2.5 text-center w-14">ADM</th>
+                        </tr>
+                    </thead>
+                    <tbody class="divide-y divide-gray-100 font-semibold text-gray-700">
+                        <tr><td class="px-4 py-2">Pesquisar e filtrar clientes por estado</td><td class="text-center">✅</td><td class="text-center">✅</td><td class="text-center">✅</td></tr>
+                        <tr class="bg-amber-50/40"><td class="px-4 py-2 font-bold text-gray-900">Adicionar Novo Cliente na Folha</td><td class="text-center text-gray-300">❌</td><td class="text-center text-gray-300">❌</td><td class="text-center">✅</td></tr>
+                        <tr><td class="px-4 py-2">Exportar Lista Geral de Descarga (PDF Horizontal)</td><td class="text-center">✅</td><td class="text-center">✅</td><td class="text-center">✅</td></tr>
+                        <tr><td class="px-4 py-2">Abrir Mapa de Mercadorias em Armazém</td><td class="text-center">✅</td><td class="text-center">✅</td><td class="text-center">✅</td></tr>
+                        <tr><td class="px-4 py-2">Ver Relatório Financeiro de Duty e Bancos</td><td class="text-center text-gray-300">❌</td><td class="text-center text-gray-300">❌</td><td class="text-center">✅</td></tr>
+                    </tbody>
+                </table>
+            </div>
+
+            <!-- 3. Detalhe do Cliente — Aba CONFIRM -->
+            <div class="border border-gray-200 rounded-2xl overflow-hidden">
+                <div class="bg-gray-50 px-4 py-3 border-b border-gray-200 font-black text-xs uppercase tracking-wider text-gray-800">
+                    3. Detalhe do Cliente — Aba CONFIRM
+                </div>
+                <table class="w-full text-left text-xs">
+                    <thead>
+                        <tr class="border-b border-gray-100 text-[10px] font-black uppercase text-gray-400">
+                            <th class="px-4 py-2.5">Função</th>
+                            <th class="px-2 py-2.5 text-center w-14">L1</th>
+                            <th class="px-2 py-2.5 text-center w-14">L2</th>
+                            <th class="px-2 py-2.5 text-center w-14">ADM</th>
+                        </tr>
+                    </thead>
+                    <tbody class="divide-y divide-gray-100 font-semibold text-gray-700">
+                        <tr><td class="px-4 py-2">Editar Banco / Valores (Paid, Duty, Freight)</td><td class="text-center">✅</td><td class="text-center">✅</td><td class="text-center">✅</td></tr>
+                        <tr><td class="px-4 py-2">Alterar Estado (Pendente, Parcial, Confirmado*)</td><td class="text-center">✅</td><td class="text-center">✅</td><td class="text-center">✅</td></tr>
+                        <tr><td class="px-4 py-2">Vincular Pagamento ao Extrato Bancário</td><td class="text-center">✅</td><td class="text-center">✅</td><td class="text-center">✅</td></tr>
+                        <tr class="bg-emerald-50/40"><td class="px-4 py-2 font-bold text-gray-900">Ações em Massa (Banco, Estado e Valores)</td><td class="text-center">✅</td><td class="text-center">✅</td><td class="text-center">✅</td></tr>
+                        <tr><td class="px-4 py-2">Adicionar Novo Artigo / Linha ao Cliente</td><td class="text-center text-gray-300">❌</td><td class="text-center text-gray-300">❌</td><td class="text-center">✅</td></tr>
+                        <tr><td class="px-4 py-2">Eliminar Linha / Artigo do Cliente</td><td class="text-center text-gray-300">❌</td><td class="text-center text-gray-300">❌</td><td class="text-center">✅</td></tr>
+                        <tr><td class="px-4 py-2">Ver Histórico de Auditoria do Cliente</td><td class="text-center">✅</td><td class="text-center">✅</td><td class="text-center">✅</td></tr>
+                    </tbody>
+                </table>
+            </div>
+
+            <!-- 4. Suportes & Comprovativos (Google Drive) -->
+            <div class="border border-gray-200 rounded-2xl overflow-hidden">
+                <div class="bg-gray-50 px-4 py-3 border-b border-gray-200 font-black text-xs uppercase tracking-wider text-gray-800">
+                    4. Suportes & Comprovativos (Drive)
+                </div>
+                <table class="w-full text-left text-xs">
+                    <thead>
+                        <tr class="border-b border-gray-100 text-[10px] font-black uppercase text-gray-400">
+                            <th class="px-4 py-2.5">Função</th>
+                            <th class="px-2 py-2.5 text-center w-14">L1</th>
+                            <th class="px-2 py-2.5 text-center w-14">L2</th>
+                            <th class="px-2 py-2.5 text-center w-14">ADM</th>
+                        </tr>
+                    </thead>
+                    <tbody class="divide-y divide-gray-100 font-semibold text-gray-700">
+                        <tr><td class="px-4 py-2">Ver e pré-visualizar comprovativos (Zoom / Rodar)</td><td class="text-center">✅</td><td class="text-center">✅</td><td class="text-center">✅</td></tr>
+                        <tr><td class="px-4 py-2">Carregar (Upload) novos comprovativos</td><td class="text-center">✅</td><td class="text-center">✅</td><td class="text-center">✅</td></tr>
+                        <tr><td class="px-4 py-2">Eliminar ficheiros / comprovativos do Drive</td><td class="text-center text-gray-300">❌</td><td class="text-center text-gray-300">❌</td><td class="text-center">✅</td></tr>
+                    </tbody>
+                </table>
+            </div>
+
+            <!-- 5. Aba Armazém & Guias de Remessa -->
+            <div class="border border-gray-200 rounded-2xl overflow-hidden">
+                <div class="bg-gray-50 px-4 py-3 border-b border-gray-200 font-black text-xs uppercase tracking-wider text-gray-800">
+                    5. Aba Armazém & Guias de Remessa
+                </div>
+                <table class="w-full text-left text-xs">
+                    <thead>
+                        <tr class="border-b border-gray-100 text-[10px] font-black uppercase text-gray-400">
+                            <th class="px-4 py-2.5">Função</th>
+                            <th class="px-2 py-2.5 text-center w-14">L1</th>
+                            <th class="px-2 py-2.5 text-center w-14">L2</th>
+                            <th class="px-2 py-2.5 text-center w-14">ADM</th>
+                        </tr>
+                    </thead>
+                    <tbody class="divide-y divide-gray-100 font-semibold text-gray-700">
+                        <tr><td class="px-4 py-2">Preencher e gravar dados de entrega (Volumes, Recebedor, Viatura, NUIT)</td><td class="text-center">✅</td><td class="text-center">✅</td><td class="text-center">✅</td></tr>
+                        <tr><td class="px-4 py-2">Vincular Pagamento de Armazenagem / Cópia de Despacho</td><td class="text-center">✅</td><td class="text-center">✅</td><td class="text-center">✅</td></tr>
+                        <tr class="bg-blue-50/40"><td class="px-4 py-2 font-bold text-gray-900">Aplicar Isenção / Valor Negociado de Armazenagem</td><td class="text-center text-gray-300">❌</td><td class="text-center">✅</td><td class="text-center">✅</td></tr>
+                        <tr><td class="px-4 py-2">Confirmar Entrega (Marcar Entregue) e Emitir Guia Dupla</td><td class="text-center">✅</td><td class="text-center">✅</td><td class="text-center">✅</td></tr>
+                        <tr class="bg-blue-50/40"><td class="px-4 py-2 font-bold text-gray-900">Reabrir Entrega (desbloquear após marcado Entregue)</td><td class="text-center text-gray-300">❌</td><td class="text-center">✅</td><td class="text-center">✅</td></tr>
+                        <tr><td class="px-4 py-2">Forçar Entrega Extraordinária (sem Duty/Frete pago)</td><td class="text-center text-gray-300">❌</td><td class="text-center text-gray-300">❌</td><td class="text-center">✅</td></tr>
+                        <tr class="bg-blue-50/40"><td class="px-4 py-2 font-bold text-gray-900">Configurar Impressora Ativa do Armazém</td><td class="text-center text-gray-300">❌</td><td class="text-center">✅</td><td class="text-center">✅</td></tr>
+                    </tbody>
+                </table>
+            </div>
+
+            <!-- 6. Atendimento & Senhas -->
+            <div class="border border-gray-200 rounded-2xl overflow-hidden">
+                <div class="bg-gray-50 px-4 py-3 border-b border-gray-200 font-black text-xs uppercase tracking-wider text-gray-800">
+                    6. Atendimento & Senhas (🎫 Senhas)
+                </div>
+                <table class="w-full text-left text-xs">
+                    <thead>
+                        <tr class="border-b border-gray-100 text-[10px] font-black uppercase text-gray-400">
+                            <th class="px-4 py-2.5">Função</th>
+                            <th class="px-2 py-2.5 text-center w-14">L1</th>
+                            <th class="px-2 py-2.5 text-center w-14">L2</th>
+                            <th class="px-2 py-2.5 text-center w-14">ADM</th>
+                        </tr>
+                    </thead>
+                    <tbody class="divide-y divide-gray-100 font-semibold text-gray-700">
+                        <tr><td class="px-4 py-2">Emitir Senha / Imprimir Ticket Térmico</td><td class="text-center">✅</td><td class="text-center">✅</td><td class="text-center">✅</td></tr>
+                        <tr><td class="px-4 py-2">Chamar Próximo / Rechamar / Concluir / Falta</td><td class="text-center">✅</td><td class="text-center">✅</td><td class="text-center">✅</td></tr>
+                        <tr><td class="px-4 py-2">Abrir Painel TV (/painel-senhas)</td><td class="text-center">✅</td><td class="text-center">✅</td><td class="text-center">✅</td></tr>
+                        <tr><td class="px-4 py-2">Ver Relatório Diário de Atendimento</td><td class="text-center">✅</td><td class="text-center">✅</td><td class="text-center">✅</td></tr>
+                    </tbody>
+                </table>
+                <div class="px-4 py-3 bg-gray-50/70 border-t border-gray-100 text-[11px] text-gray-500 font-medium">
+                    * A confirmação final de estado (<strong>CONFIRMADO</strong>) solicita sempre a Chave Secreta de validação.
+                </div>
             </div>
         </div>
     </div>

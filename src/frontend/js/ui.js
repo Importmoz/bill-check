@@ -362,6 +362,9 @@ export function showView(viewId) {
         if (typeof window.stopGSheetPolling === 'function') {
             window.stopGSheetPolling();
         }
+        if (typeof window.stopConfirmQueue === 'function') {
+            window.stopConfirmQueue();
+        }
         window.activeConfirmLocks = {}; // Limpar memória de locks
     }
 
@@ -2250,23 +2253,98 @@ export function registerClientAccess(no, name) {
 window.registerClientAccess = registerClientAccess;
 
 export function setConfirmViewMode(mode) {
+    const safeMode = mode === 'list' ? 'list' : 'grid';
     if (!state.confirm) state.confirm = {};
-    state.confirm.viewMode = mode;
-    localStorage.setItem('confirm_view_mode', mode);
+    state.confirm.viewMode = safeMode;
+    localStorage.setItem('confirm_view_mode', safeMode);
 
     const btnGrid = document.getElementById('btn-view-grid');
     const btnList = document.getElementById('btn-view-list');
-    const btnTable = document.getElementById('btn-view-table');
 
-    if (btnGrid) btnGrid.className = `p-2 rounded-lg transition-all ${mode === 'grid' ? 'bg-white shadow-sm text-black' : 'text-gray-500 hover:text-black'}`;
-    if (btnList) btnList.className = `p-2 rounded-lg transition-all ${mode === 'list' ? 'bg-white shadow-sm text-black' : 'text-gray-500 hover:text-black'}`;
-    if (btnTable) btnTable.className = `p-2 rounded-lg transition-all ${mode === 'table' ? 'bg-white shadow-sm text-black' : 'text-gray-500 hover:text-black'}`;
+    if (btnGrid) btnGrid.className = `h-7 w-7 flex items-center justify-center rounded-lg transition-all cursor-pointer ${safeMode === 'grid' ? 'bg-white shadow-sm text-black' : 'text-gray-500 hover:text-black'}`;
+    if (btnList) btnList.className = `h-7 w-7 flex items-center justify-center rounded-lg transition-all cursor-pointer ${safeMode === 'list' ? 'bg-white shadow-sm text-black' : 'text-gray-500 hover:text-black'}`;
 
     if (typeof window.handleConfirmSearch === 'function') {
         window.handleConfirmSearch();
     }
 }
 window.setConfirmViewMode = setConfirmViewMode;
+
+const CONFIRM_STATUS_FILTER_OPTIONS = [
+    { value: 'TODOS', label: 'TODOS' },
+    { value: 'PENDENTE', label: '⏳ PENDENTE' },
+    { value: 'AGUARDA PAGAMENTO', label: '💸 AGUARDA PAGAMENTO' },
+    { value: 'CONFIRMADO', label: '✅ CONFIRMADO' },
+    { value: 'PARCIAL', label: '🟨 PARCIAL' },
+    { value: 'RE-VERIFICANDO', label: '🔍 RE-VERIFICANDO' },
+    { value: 'SEM COMPROVATIVO', label: '❌ SEM COMPROVATIVO' },
+    { value: 'COMPROVATIVO ERRADO', label: '⚠️ COMPROVATIVO ERRADO' }
+];
+
+export function syncConfirmStatusDropdownUI(activeVal) {
+    const val = activeVal || document.getElementById('confirm-status-filter')?.value || 'PENDENTE';
+    const labelEl = document.getElementById('label-confirm-status-filter');
+    const listEl = document.getElementById('list-confirm-status-dropdown');
+    const found = CONFIRM_STATUS_FILTER_OPTIONS.find(o => o.value === val) || CONFIRM_STATUS_FILTER_OPTIONS[1];
+    if (labelEl) labelEl.textContent = found.label;
+    if (listEl) {
+        listEl.innerHTML = `<div class="space-y-0.5">` + CONFIRM_STATUS_FILTER_OPTIONS.map(opt => {
+            const isActive = opt.value === val;
+            const cls = isActive ? 'bg-indigo-50 text-indigo-700 font-black' : 'text-slate-700 font-bold hover:bg-slate-100';
+            return `
+                <button type="button" onclick="ui.selectConfirmStatusOption('${opt.value}')"
+                    class="w-full text-left px-2.5 py-2 rounded-xl flex items-center justify-between gap-3 whitespace-nowrap transition-colors cursor-pointer ${cls}">
+                    <span>${opt.label}</span>
+                    ${isActive ? '<span class="w-1.5 h-1.5 rounded-full bg-indigo-600 shrink-0"></span>' : ''}
+                </button>
+            `;
+        }).join('') + `</div>`;
+    }
+}
+
+export function toggleConfirmStatusDropdown(event) {
+    if (event) {
+        event.stopPropagation();
+        event.preventDefault();
+    }
+    const list = document.getElementById('list-confirm-status-dropdown');
+    const arrow = document.getElementById('arrow-confirm-status-filter');
+    if (!list) return;
+    if (list.classList.contains('hidden')) {
+        syncConfirmStatusDropdownUI();
+        list.classList.remove('hidden');
+        if (arrow) arrow.classList.add('rotate-180');
+    } else {
+        list.classList.add('hidden');
+        if (arrow) arrow.classList.remove('rotate-180');
+    }
+}
+
+export function closeConfirmStatusDropdown() {
+    const list = document.getElementById('list-confirm-status-dropdown');
+    const arrow = document.getElementById('arrow-confirm-status-filter');
+    if (list) list.classList.add('hidden');
+    if (arrow) arrow.classList.remove('rotate-180');
+}
+
+export function selectConfirmStatusOption(val) {
+    const sel = document.getElementById('confirm-status-filter');
+    if (sel) sel.value = val;
+    syncConfirmStatusDropdownUI(val);
+    closeConfirmStatusDropdown();
+    if (typeof window.handleConfirmSearch === 'function') {
+        window.handleConfirmSearch();
+    }
+}
+
+if (typeof document !== 'undefined' && !window._confirmStatusDropdownOutsideBound) {
+    window._confirmStatusDropdownOutsideBound = true;
+    document.addEventListener('click', (e) => {
+        if (!e.target?.closest?.('#dropdown-confirm-status-wrapper')) {
+            closeConfirmStatusDropdown();
+        }
+    });
+}
 
 export function registerProjectAccess(sheetId, name) {
     try {
@@ -2290,17 +2368,16 @@ export function getProjectAccessCount(sheetId) {
 window.getProjectAccessCount = getProjectAccessCount;
 
 export function setConfirmProjectViewMode(mode) {
+    const safeMode = mode === 'list' ? 'list' : 'grid';
     if (!state.confirm) state.confirm = {};
-    state.confirm.projectViewMode = mode;
-    localStorage.setItem('confirm_project_view_mode', mode);
+    state.confirm.projectViewMode = safeMode;
+    localStorage.setItem('confirm_project_view_mode', safeMode);
 
     const btnGrid = document.getElementById('btn-proj-view-grid');
     const btnList = document.getElementById('btn-proj-view-list');
-    const btnTable = document.getElementById('btn-proj-view-table');
 
-    if (btnGrid) btnGrid.className = `p-2 rounded-lg transition-all ${mode === 'grid' ? 'bg-white shadow-sm text-black' : 'text-gray-500 hover:text-black'}`;
-    if (btnList) btnList.className = `p-2 rounded-lg transition-all ${mode === 'list' ? 'bg-white shadow-sm text-black' : 'text-gray-500 hover:text-black'}`;
-    if (btnTable) btnTable.className = `p-2 rounded-lg transition-all ${mode === 'table' ? 'bg-white shadow-sm text-black' : 'text-gray-500 hover:text-black'}`;
+    if (btnGrid) btnGrid.className = `h-7 w-7 flex items-center justify-center rounded-lg transition-all cursor-pointer ${safeMode === 'grid' ? 'bg-white shadow-sm text-black' : 'text-gray-500 hover:text-black'}`;
+    if (btnList) btnList.className = `h-7 w-7 flex items-center justify-center rounded-lg transition-all cursor-pointer ${safeMode === 'list' ? 'bg-white shadow-sm text-black' : 'text-gray-500 hover:text-black'}`;
 
     if (typeof window.handleConfirmProjectSearch === 'function') {
         window.handleConfirmProjectSearch();
@@ -2409,6 +2486,7 @@ export function renderConfirmList(data, filterText = "", statusFilter = null, is
     if (statusSelect && statusSelect.value !== statusFilter) {
         statusSelect.value = statusFilter;
     }
+    syncConfirmStatusDropdownUI(statusFilter);
 
     container.innerHTML = '';
     const columns = data[0];
@@ -2426,13 +2504,35 @@ export function renderConfirmList(data, filterText = "", statusFilter = null, is
     }
 
     const btnProjectReport = document.getElementById('btn-project-report');
+    const userRole = (pb.authStore.model?.role || 'USER').toUpperCase();
     if (btnProjectReport) {
-        const userRole = (pb.authStore.model?.role || 'USER').toUpperCase();
         if (userRole === 'ADMIN') {
             btnProjectReport.classList.remove('hidden');
         } else {
             btnProjectReport.classList.add('hidden');
         }
+    }
+
+    const btnAddConfirmClient = document.getElementById('btn-add-confirm-client');
+    if (btnAddConfirmClient) {
+        if (userRole === 'ADMIN') {
+            btnAddConfirmClient.classList.remove('hidden');
+        } else {
+            btnAddConfirmClient.classList.add('hidden');
+        }
+    }
+
+    const btnSetDischargeDate = document.getElementById('btn-set-discharge-date');
+    if (btnSetDischargeDate) {
+        if (userRole === 'ADMIN' || userRole === 'USER_L2') {
+            btnSetDischargeDate.classList.remove('hidden');
+        } else {
+            btnSetDischargeDate.classList.add('hidden');
+        }
+    }
+
+    if (typeof window.applyProjectAccessBannerUI === 'function') {
+        window.applyProjectAccessBannerUI();
     }
 
 
@@ -2741,14 +2841,14 @@ export function renderConfirmList(data, filterText = "", statusFilter = null, is
     }
 
     // Sincronizar classes de botões ativos no topo
-    const viewMode = state.confirm.viewMode || localStorage.getItem('confirm_view_mode') || 'grid';
+    const rawViewMode = state.confirm.viewMode || localStorage.getItem('confirm_view_mode') || 'grid';
+    const viewMode = rawViewMode === 'list' ? 'list' : 'grid';
+    state.confirm.viewMode = viewMode;
     const btnGrid = document.getElementById('btn-view-grid');
     const btnList = document.getElementById('btn-view-list');
-    const btnTable = document.getElementById('btn-view-table');
 
-    if (btnGrid) btnGrid.className = `p-2 rounded-lg transition-all ${viewMode === 'grid' ? 'bg-white shadow-sm text-black' : 'text-gray-500 hover:text-black'}`;
-    if (btnList) btnList.className = `p-2 rounded-lg transition-all ${viewMode === 'list' ? 'bg-white shadow-sm text-black' : 'text-gray-500 hover:text-black'}`;
-    if (btnTable) btnTable.className = `p-2 rounded-lg transition-all ${viewMode === 'table' ? 'bg-white shadow-sm text-black' : 'text-gray-500 hover:text-black'}`;
+    if (btnGrid) btnGrid.className = `h-7 w-7 flex items-center justify-center rounded-lg transition-all cursor-pointer ${viewMode === 'grid' ? 'bg-white shadow-sm text-black' : 'text-gray-500 hover:text-black'}`;
+    if (btnList) btnList.className = `h-7 w-7 flex items-center justify-center rounded-lg transition-all cursor-pointer ${viewMode === 'list' ? 'bg-white shadow-sm text-black' : 'text-gray-500 hover:text-black'}`;
 
     // === 1 - MODOS DE EXIBIÇÃO ===
     if (viewMode === 'grid') {
@@ -3983,8 +4083,14 @@ export async function showConfirmDetail(client, clientIndex) {
         }
     }
 
-    // Atualizar UI dos Locks
+    // Atualizar UI dos Locks, Barra de Senha Ativa e Banner de Modo Consulta
     updateLocksUI();
+    if (typeof window.syncActiveQueueBannerInClientDetail === 'function') {
+        window.syncActiveQueueBannerInClientDetail();
+    }
+    if (typeof window.applyProjectAccessBannerUI === 'function') {
+        window.applyProjectAccessBannerUI();
+    }
 
     // Configurar e limpar seletores em massa
     const role = pb.authStore.model?.role || 'USER';
@@ -4108,6 +4214,7 @@ export async function showConfirmDetail(client, clientIndex) {
 window.showConfirmDetail = showConfirmDetail;
 
 export async function replyToConfirmationNote(note) {
+    if (typeof window.requireProjectEditPermission === 'function' && !window.requireProjectEditPermission('responder à nota de confirmação')) return;
     const client = window.currentActiveClient;
     if (!client || !client.rows || client.rows.length === 0) {
         toast('Erro: Nenhum cliente ativo selecionado.', 'error');
@@ -4232,6 +4339,7 @@ export async function replyToConfirmationNote(note) {
  * Liberta o movimento para ficar disponível novamente para o cliente correto.
  */
 export async function confirmUnallocatePayment(paymentId, amount, ref, type = 'DUTY') {
+    if (typeof window.requireProjectEditPermission === 'function' && !window.requireProjectEditPermission('desalocar pagamentos')) return;
     const role = pb.authStore.model?.role || 'USER';
     if (role === 'USER' || role === 'USER_L1') {
         alert("Acesso Negado: A desalocação de pagamentos exige nível de permissão Nível 2 ou Administrador.");
@@ -5327,6 +5435,7 @@ window.applyQuickContactChip = applyQuickContactChip;
  * Salva a nota de contacto no GSheet e em memória
  */
 export async function saveContactNote(clientKey, directNote = null) {
+    if (typeof window.requireProjectEditPermission === 'function' && !window.requireProjectEditPermission('guardar nota de contacto')) return;
     const input = document.getElementById('modal-contact-note-input');
     const newNote = directNote !== null ? directNote : (input ? input.value.trim() : '');
     const btn = document.getElementById('btn-save-contact-note');
@@ -5448,8 +5557,9 @@ export function toggleConfirmArmazem(mode) {
         if (bulkPanel) bulkPanel.style.display = '';
         closeBulkActionsPanel();
         if (paymentInfoContainer) paymentInfoContainer.classList.remove('hidden');
-        const role = pb.authStore.model?.role || 'USER';
+        const role = (pb.authStore.model?.role || 'USER').toUpperCase();
         const isAdmin = role === 'ADMIN';
+        const isAdminOrL2 = role === 'ADMIN' || role === 'USER_L2';
         const addArticleBtn = document.getElementById('btn-add-confirm-article');
         if (addArticleBtn) {
             if (isAdmin) addArticleBtn.classList.remove('hidden');
@@ -5733,6 +5843,7 @@ export async function updateConfirmDetailRow(rowIndex, rowData) {
 // === LÓGICA DO MODAL DE EDIÇÃO DE DUTY === //
 
 export function openConfirmEditModal(index) {
+    if (typeof window.requireProjectEditPermission === 'function' && !window.requireProjectEditPermission('editar ordens')) return;
     const o = window.currentClientRows[index];
     if (!o) return;
 
@@ -6164,6 +6275,7 @@ export function updatePaymentCardUI() {
 
 export async function saveConfirmOrderEdit(e) {
     e.preventDefault();
+    if (typeof window.requireProjectEditPermission === 'function' && !window.requireProjectEditPermission('editar ordens')) return;
     
     const index = parseInt(document.getElementById('edit-index').value);
     const o = window.currentClientRows[index];
@@ -6326,6 +6438,12 @@ export async function saveConfirmOrderEdit(e) {
 }
 
 export async function changeBankInDuty(originalRowIndex, newBankValue) {
+    if (typeof window.requireProjectEditPermission === 'function' && !window.requireProjectEditPermission('alterar o banco')) {
+        if (window.currentActiveClient) {
+            showConfirmDetail(window.currentActiveClient, window.currentActiveClientIndex);
+        }
+        return;
+    }
     if (window.activeConfirmLocks && window.activeConfirmLocks[originalRowIndex]) {
         const lockInfo = window.activeConfirmLocks[originalRowIndex];
         if (lockInfo.userId !== pb.authStore.model?.id) {
@@ -6458,14 +6576,6 @@ export function toggleBulkDropdown(type, event) {
         event.stopPropagation();
         event.preventDefault();
     }
-    if (type === 'status') {
-        const role = pb.authStore.model?.role || 'USER';
-        const isL1 = role === 'USER' || role === 'USER_L1';
-        if (isL1) {
-            toast("Apenas Nível 2 ou superior pode alterar o estado em massa.", "warning");
-            return;
-        }
-    }
     const targetList = document.getElementById(`list-dropdown-bulk-${type}`);
     const otherType = type === 'bank' ? 'status' : 'bank';
     const otherList = document.getElementById(`list-dropdown-bulk-${otherType}`);
@@ -6560,17 +6670,10 @@ export function resetBulkDropdownsUI(isL1 = false) {
 
     if (btnStatus) {
         btnStatus.classList.remove('border-blue-400', 'text-blue-700', 'bg-blue-50/50');
-        if (isL1) {
-            btnStatus.disabled = true;
-            btnStatus.classList.add('bg-slate-100', 'cursor-not-allowed', 'opacity-60', 'pointer-events-none');
-            btnStatus.classList.remove('bg-white', 'cursor-pointer');
-            btnStatus.title = 'Apenas Nível 2 ou superior pode alterar estado em massa';
-        } else {
-            btnStatus.disabled = false;
-            btnStatus.classList.remove('bg-slate-100', 'cursor-not-allowed', 'opacity-60', 'pointer-events-none');
-            btnStatus.classList.add('bg-white', 'cursor-pointer', 'border-slate-200', 'text-slate-700');
-            btnStatus.title = 'Selecionar Estado';
-        }
+        btnStatus.disabled = false;
+        btnStatus.classList.remove('bg-slate-100', 'cursor-not-allowed', 'opacity-60', 'pointer-events-none');
+        btnStatus.classList.add('bg-white', 'cursor-pointer', 'border-slate-200', 'text-slate-700');
+        btnStatus.title = 'Selecionar Estado';
     }
 
     document.querySelectorAll('.bulk-bank-opt').forEach(opt => opt.classList.remove('bg-blue-50', 'text-blue-700'));
@@ -6604,8 +6707,9 @@ export function closeBulkActionsPanel() {
 window.closeBulkActionsPanel = closeBulkActionsPanel;
 
 export async function applyBulkUpdate() {
-    const role = pb.authStore.model?.role || 'USER';
-    const isL1 = role === 'USER' || role === 'USER_L1';
+    if (typeof window.requireProjectEditPermission === 'function' && !window.requireProjectEditPermission()) {
+        return;
+    }
 
     if (!window.currentActiveClient || !window.currentClientRows || window.currentClientRows.length === 0) {
         toast("Nenhuma ordem ativa para atualizar.", "error");
@@ -6618,11 +6722,6 @@ export async function applyBulkUpdate() {
 
     const selectedBank = bulkBankSelect.value;
     const selectedStatus = bulkStatusSelect.value;
-
-    if (isL1 && selectedStatus) {
-        toast("Acesso Negado: A alteração de estado em massa exige nível de permissão Nível 2 ou superior.", "error");
-        return;
-    }
 
     if (!selectedBank && !selectedStatus) {
         toast("Por favor, selecione um Banco ou um Estado para aplicar.", "warning");
@@ -6641,11 +6740,7 @@ export async function applyBulkUpdate() {
     if (selectedBank) {
         const updateValues = confirm("Deseja também atualizar os valores destas ordens como pagos (Paid = Amount Duty)?");
         if (updateValues) {
-            if (isL1) {
-                toast("Aviso: Apenas o banco será atualizado. Atualizar valores exige permissões de Nível 2 ou superior.", "warning");
-            } else {
-                applyConfirmAndPay = true;
-            }
+            applyConfirmAndPay = true;
         }
     }
 
@@ -6863,7 +6958,7 @@ export async function applyBulkUpdate() {
         }
 
         // Resetar selects e painel
-        resetBulkDropdownsUI(isL1);
+        resetBulkDropdownsUI(false);
         closeBulkActionsPanel();
 
         // Reprocessar agrupamentos
@@ -6981,7 +7076,7 @@ export function renderDriveFiles(files, currentFolderId, containerId = 'confirm-
             </div>
             
             <div class="flex items-center gap-1 shrink-0">
-                ${!isFolder ? `
+                ${!isFolder && (pb.authStore.model?.role || 'USER').toUpperCase() === 'ADMIN' ? `
                     <button onclick="event.stopPropagation(); window.confirmAndDeleteFile('${file.id}', '${(file.name || '').replace(/\\/g, '\\\\').replace(/'/g, "\\'")}', '${currentFolderId}')" 
                         class="p-1.5 text-slate-400 hover:text-red-600 hover:bg-red-50 transition-all rounded-md cursor-pointer flex items-center justify-center" title="Apagar ficheiro">
                         <svg xmlns="http://www.w3.org/2000/svg" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="3 6 5 6 21 6"></polyline><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"></path><line x1="10" y1="11" x2="10" y2="17"></line><line x1="14" y1="11" x2="14" y2="17"></line></svg>
@@ -7092,73 +7187,57 @@ export function renderConfirmIntervalBar(totalCount, startItem, endItem, current
         return;
     }
 
-    let intervalOptionsHtml = '';
-    const numericSize = pageSize === 'all' ? 30 : (parseInt(pageSize, 10) || 30);
-    const intervalsCount = Math.max(1, Math.ceil(totalCount / numericSize));
+    const summaryText = isSearch
+        ? `${totalCount} encontrado${totalCount === 1 ? '' : 's'}`
+        : (totalPages <= 1 && pageSize !== 'all'
+            ? `${totalCount} contentor${totalCount === 1 ? '' : 'es'}`
+            : `${startItem}–${endItem} de ${totalCount} contentores`);
 
-    for (let i = 1; i <= intervalsCount; i++) {
-        const s = (i - 1) * numericSize + 1;
-        const e = Math.min(i * numericSize, totalCount);
-        const label = i === 1 
-            ? `${s} - ${e} (Últimos Adicionados)` 
-            : `${s} - ${e}`;
-        const isSelected = (pageSize !== 'all' && currentPage === i);
-        intervalOptionsHtml += `<option value="${i}" ${isSelected ? 'selected' : ''}>${label}</option>`;
+    // Se couber tudo numa única página (ex: Meus Contentores com poucos itens), mostrar apenas contador discreto
+    if (totalPages <= 1 && pageSize !== 'all' && totalCount <= 30) {
+        intervalBar.innerHTML = `
+            <div class="flex items-center justify-between text-[10px] font-bold uppercase tracking-wider text-slate-400 px-1">
+                <span>${summaryText}</span>
+            </div>
+        `;
+        return;
     }
-    intervalOptionsHtml += `<option value="all" ${pageSize === 'all' ? 'selected' : ''}>Todas as CTRs (${totalCount})</option>`;
 
     intervalBar.innerHTML = `
-        <div class="flex flex-wrap items-center justify-between gap-3 bg-white p-3 rounded-2xl border border-gray-100 shadow-sm">
-            <!-- Esquerda: Tag informativa e Salto Rápido por Intervalo -->
-            <div class="flex items-center flex-wrap gap-2.5">
-                <div class="flex items-center gap-1.5 px-3 py-1.5 bg-yellow-50 border border-yellow-200/80 rounded-xl text-yellow-900 shadow-xs">
-                    <span class="text-xs">⚡</span>
-                    <span class="text-[10px] font-black uppercase tracking-wider">
-                        ${isSearch 
-                            ? `Pesquisa: ${totalCount} CTR(s) encontrada(s)` 
-                            : (currentPage === 1 && pageSize === 30 ? `Últimas 30 CTRs adicionadas` : `A exibir CTRs ${startItem}–${endItem} de ${totalCount}`)}
-                    </span>
-                </div>
+        <div class="flex flex-wrap items-center justify-between gap-2 px-1">
+            <span class="text-[10px] font-bold uppercase tracking-wider text-slate-400">
+                ${summaryText}
+            </span>
 
-                <div class="flex items-center gap-1.5">
-                    <label class="text-[9px] font-bold text-gray-400 uppercase tracking-wider hidden sm:inline">Intervalo:</label>
-                    <select onchange="window.setConfirmProjectInterval(this.value)" 
-                            class="bg-gray-50 border border-gray-200 hover:border-black text-gray-800 text-[10px] font-bold uppercase rounded-xl px-2.5 py-1.5 focus:outline-none focus:ring-1 focus:ring-black cursor-pointer transition-all">
-                        ${intervalOptionsHtml}
-                    </select>
-                </div>
-            </div>
+            <div class="flex items-center gap-2">
+                <select onchange="window.setConfirmProjectPageSize(this.value)"
+                        title="Quantidade por página"
+                        class="h-8 bg-white border border-gray-200 hover:border-slate-400 text-slate-700 text-[10px] font-bold uppercase rounded-xl px-2.5 focus:outline-none focus:border-black cursor-pointer transition-all shadow-2xs">
+                    <option value="30" ${pageSize === 30 || pageSize === '30' ? 'selected' : ''}>30 / pág</option>
+                    <option value="50" ${pageSize === 50 || pageSize === '50' ? 'selected' : ''}>50 / pág</option>
+                    <option value="100" ${pageSize === 100 || pageSize === '100' ? 'selected' : ''}>100 / pág</option>
+                    <option value="all" ${pageSize === 'all' ? 'selected' : ''}>Todos</option>
+                </select>
 
-            <!-- Direita: Tamanho do Intervalo e Navegação Anterior / Próximo -->
-            <div class="flex items-center flex-wrap gap-2">
-                <div class="flex items-center gap-1.5">
-                    <span class="text-[9px] font-bold text-gray-400 uppercase tracking-wider hidden md:inline">Por vez:</span>
-                    <select onchange="window.setConfirmProjectPageSize(this.value)"
-                            class="bg-gray-50 border border-gray-200 hover:border-black text-gray-800 text-[10px] font-bold uppercase rounded-xl px-2 py-1.5 focus:outline-none focus:ring-1 focus:ring-black cursor-pointer transition-all">
-                        <option value="30" ${pageSize === 30 || pageSize === '30' ? 'selected' : ''}>30 (Padrão)</option>
-                        <option value="50" ${pageSize === 50 || pageSize === '50' ? 'selected' : ''}>50</option>
-                        <option value="100" ${pageSize === 100 || pageSize === '100' ? 'selected' : ''}>100</option>
-                        <option value="all" ${pageSize === 'all' ? 'selected' : ''}>Todas (${totalCount})</option>
-                    </select>
-                </div>
-
-                <div class="flex items-center gap-1">
+                ${pageSize !== 'all' ? `
+                <div class="h-8 flex items-center bg-white border border-gray-200 rounded-xl p-0.5 shadow-2xs">
                     <button onclick="window.prevConfirmProjectPage()" 
-                            ${currentPage <= 1 || pageSize === 'all' ? 'disabled' : ''}
-                            class="px-2.5 py-1.5 text-xs font-bold rounded-xl border border-gray-200 bg-gray-50 text-gray-700 hover:bg-black hover:text-white hover:border-black disabled:opacity-30 disabled:pointer-events-none transition-all active:scale-95 flex items-center gap-1"
-                            title="Intervalo Anterior">
-                        ‹ <span class="hidden sm:inline">Anterior</span>
+                            ${currentPage <= 1 ? 'disabled' : ''}
+                            class="h-7 w-7 flex items-center justify-center rounded-lg text-slate-600 hover:bg-slate-100 hover:text-black disabled:opacity-30 disabled:pointer-events-none transition-all cursor-pointer font-black text-sm"
+                            title="Página Anterior" aria-label="Anterior">
+                        ‹
                     </button>
-                    <span class="text-[10px] font-black text-slate-700 uppercase px-2">
-                        ${pageSize === 'all' ? 'Todas' : `${currentPage} / ${totalPages}`}
+                    <span class="text-[10px] font-black text-slate-700 px-2 select-none">
+                        ${currentPage} / ${totalPages}
                     </span>
                     <button onclick="window.nextConfirmProjectPage()" 
-                            ${currentPage >= totalPages || pageSize === 'all' ? 'disabled' : ''}
-                            class="px-2.5 py-1.5 text-xs font-bold rounded-xl border border-gray-200 bg-gray-50 text-gray-700 hover:bg-black hover:text-white hover:border-black disabled:opacity-30 disabled:pointer-events-none transition-all active:scale-95 flex items-center gap-1"
-                            title="Próximo Intervalo">
-                        <span class="hidden sm:inline">Próximo</span> ›
+                            ${currentPage >= totalPages ? 'disabled' : ''}
+                            class="h-7 w-7 flex items-center justify-center rounded-lg text-slate-600 hover:bg-slate-100 hover:text-black disabled:opacity-30 disabled:pointer-events-none transition-all cursor-pointer font-black text-sm"
+                            title="Próxima Página" aria-label="Próximo">
+                        ›
                     </button>
                 </div>
+                ` : ''}
             </div>
         </div>
     `;
@@ -7218,13 +7297,14 @@ export function toggleConfirmProjectsSort() {
 window.toggleConfirmProjectsSort = toggleConfirmProjectsSort;
 
 export function renderConfirmProjects(projects, isSearch = false) {
+    const rawProjects = Array.isArray(projects) ? projects : [];
     const container = document.getElementById('confirm-projects-list');
     const normalContainer = document.getElementById('confirm-normal-container');
     const intervalBar = document.getElementById('confirm-interval-bar');
     if (!container) return;
 
-    // Se estiver no separador 'verify', assegurar que o container normal e a lista ficam estritamente ocultos
-    if (state.confirm?.dashboardTab === 'verify') {
+    // Se estiver no separador 'verify' ou 'queue', assegurar que o container normal e a lista ficam estritamente ocultos
+    if (state.confirm?.dashboardTab === 'verify' || state.confirm?.dashboardTab === 'queue') {
         if (normalContainer) normalContainer.classList.add('hidden');
         container.classList.add('hidden');
         if (intervalBar) intervalBar.classList.add('hidden');
@@ -7236,12 +7316,17 @@ export function renderConfirmProjects(projects, isSearch = false) {
 
     const isProjAdmin = (pb.authStore.model?.role || 'USER') === 'ADMIN';
 
-    // Guardar no estado apenas se não for uma pesquisa (para manter a lista completa)
+    // Guardar a lista COMPLETA (sem filtro) no estado apenas se não for uma pesquisa
     if (!isSearch) {
         if (!state.confirm) state.confirm = {};
-        state.confirm.projects = projects;
+        state.confirm.projects = rawProjects;
         state.confirm.allClientsCache = null; // Invalida cache de parsing consolidado
     }
+
+    // Aplicar filtro de Responsável / Grupo APÓS preservar a lista completa
+    projects = typeof window.filterProjectsByAssignment === 'function'
+        ? window.filterProjectsByAssignment(rawProjects)
+        : rawProjects;
 
     container.innerHTML = '';
 
@@ -7302,14 +7387,14 @@ export function renderConfirmProjects(projects, isSearch = false) {
     updateConfirmProjectsSortIndicators();
 
     // Sincronizar botões de modo de exibição de projetos
-    const viewMode = state.confirm.projectViewMode || localStorage.getItem('confirm_project_view_mode') || 'grid';
+    const rawViewMode = state.confirm.projectViewMode || localStorage.getItem('confirm_project_view_mode') || 'grid';
+    const viewMode = rawViewMode === 'list' ? 'list' : 'grid';
+    state.confirm.projectViewMode = viewMode;
     const btnGrid = document.getElementById('btn-proj-view-grid');
     const btnList = document.getElementById('btn-proj-view-list');
-    const btnTable = document.getElementById('btn-proj-view-table');
 
-    if (btnGrid) btnGrid.className = `p-1.5 rounded-lg transition-all ${viewMode === 'grid' ? 'bg-white shadow-sm text-black' : 'text-gray-500 hover:text-black'}`;
-    if (btnList) btnList.className = `p-1.5 rounded-lg transition-all ${viewMode === 'list' ? 'bg-white shadow-sm text-black' : 'text-gray-500 hover:text-black'}`;
-    if (btnTable) btnTable.className = `p-1.5 rounded-lg transition-all ${viewMode === 'table' ? 'bg-white shadow-sm text-black' : 'text-gray-500 hover:text-black'}`;
+    if (btnGrid) btnGrid.className = `h-7 w-7 flex items-center justify-center rounded-lg transition-all cursor-pointer ${viewMode === 'grid' ? 'bg-white shadow-sm text-black' : 'text-gray-500 hover:text-black'}`;
+    if (btnList) btnList.className = `h-7 w-7 flex items-center justify-center rounded-lg transition-all cursor-pointer ${viewMode === 'list' ? 'bg-white shadow-sm text-black' : 'text-gray-500 hover:text-black'}`;
 
     // === MODOS DE EXIBIÇÃO DE PROJETOS (PAGINADOS) ===
     if (viewMode === 'grid') {
@@ -7332,7 +7417,7 @@ export function renderConfirmProjects(projects, isSearch = false) {
                 ${isProjAdmin ? `
                 <div class="flex items-center shrink-0 ml-1">
                     <button onclick="event.stopPropagation(); openConfirmProjectModal('${p.id}')" 
-                        class="w-6 h-6 bg-slate-50 text-slate-300 rounded-lg flex items-center justify-center hover:bg-black hover:text-white transition-all border border-slate-100 active:scale-90" title="Editar Projeto">
+                        class="w-6 h-6 bg-slate-50 text-slate-300 rounded-lg flex items-center justify-center hover:bg-black hover:text-white transition-all border border-slate-100 active:scale-90 cursor-pointer" title="Editar Projeto">
                         <svg xmlns="http://www.w3.org/2000/svg" width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M11 4H4a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"></path><path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"></path></svg>
                     </button>
                 </div>
@@ -7354,7 +7439,10 @@ export function renderConfirmProjects(projects, isSearch = false) {
                         <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path><polyline points="14 2 14 8 20 8"></polyline></svg>
                     </div>
                     <div>
-                        <h3 class="text-xs font-black text-slate-800 uppercase tracking-tight leading-none group-hover:text-black transition-colors">${p.name}</h3>
+                        <div class="flex items-center gap-2 flex-wrap">
+                            <h3 class="text-xs font-black text-slate-800 uppercase tracking-tight leading-none group-hover:text-black transition-colors">${p.name}</h3>
+                            ${typeof window.getProjectAssignmentBadgeHtml === 'function' ? window.getProjectAssignmentBadgeHtml(p, false) : ''}
+                        </div>
                         <p class="text-[8px] text-slate-400 font-bold uppercase mt-1 leading-none">Sheet ID: ${p.sheetId.slice(0, 15)}...</p>
                     </div>
                 </div>
@@ -7362,7 +7450,7 @@ export function renderConfirmProjects(projects, isSearch = false) {
                 ${isProjAdmin ? `
                 <div class="flex items-center gap-2 shrink-0">
                     <button onclick="event.stopPropagation(); openConfirmProjectModal('${p.id}')" 
-                        class="w-7 h-7 bg-slate-50 text-slate-300 rounded-lg flex items-center justify-center hover:bg-black hover:text-white transition-all border border-slate-100 active:scale-90">
+                        class="w-7 h-7 bg-slate-50 text-slate-300 rounded-lg flex items-center justify-center hover:bg-black hover:text-white transition-all border border-slate-100 active:scale-90 cursor-pointer">
                         <svg xmlns="http://www.w3.org/2000/svg" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M11 4H4a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"></path><path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"></path></svg>
                     </button>
                 </div>
@@ -9430,6 +9518,7 @@ export async function reassignPaymentToCurrent(rec, refText, bankDisplay) {
 window.reassignPaymentToCurrent = reassignPaymentToCurrent;
 
 export async function confirmPaymentSelection() {
+    if (typeof window.requireProjectEditPermission === 'function' && !window.requireProjectEditPermission('vincular pagamentos')) return;
     let status = document.getElementById('mini-filter-status').value;
     const combinedInfo = document.getElementById('mini-filter-combined-info').value;
     const allocatedAmount = parseFloat(document.getElementById('mini-filter-allocate-amount').value) || 0;
@@ -10405,6 +10494,11 @@ export function savePrinterSettings() {
  * Permite a qualquer operador verificar e trocar a impressora ativa sem aceder a Definições
  */
 export async function openQuickPrinterModal() {
+    const role = (pb.authStore.model?.role || 'USER').toUpperCase();
+    if (role !== 'ADMIN' && role !== 'USER_L2') {
+        toast('Acesso Negado: Configurar a impressora do armazém exige nível USER_L2 ou ADMIN.', 'error');
+        return;
+    }
     let modal = document.getElementById('modal-quick-printer');
     if (!modal) {
         modal = document.createElement('div');
@@ -12198,6 +12292,7 @@ export function setFreightOrigin(origin) {
 }
 
 export function vincularPagamentoFrete() {
+    if (typeof window.requireProjectEditPermission === 'function' && !window.requireProjectEditPermission('vincular pagamento de frete')) return;
     closeFreightModal();
     if (!window.currentActiveClient) return;
 
@@ -12255,6 +12350,7 @@ export function closeFreightModal() {
 }
 
 export async function saveFreightModal() {
+    if (typeof window.requireProjectEditPermission === 'function' && !window.requireProjectEditPermission('atualizar dados de frete')) return;
     if (!window.currentActiveClient || !window.currentActiveClient.rows || window.currentActiveClient.rows.length === 0) {
         toast("Erro: Nenhum cliente selecionado.", "error");
         return;
@@ -12639,6 +12735,7 @@ function requireProjectDischargeDate() {
  * Abre a reconciliação bancária dedicada para vincular o valor de armazenagem a um movimento bancário.
  */
 export function vincularPagamentoArmazem() {
+    if (typeof window.requireProjectEditPermission === 'function' && !window.requireProjectEditPermission('vincular pagamento de armazenagem')) return;
     if (!requireProjectDischargeDate()) return;
     if (!window.currentActiveClient) {
         toast('Nenhum cliente selecionado.', 'warning');
@@ -12793,6 +12890,7 @@ export function applyDespachoDefaultPrice() {
 window.applyDespachoDefaultPrice = applyDespachoDefaultPrice;
 
 export function vincularPagamentoDespacho() {
+    if (typeof window.requireProjectEditPermission === 'function' && !window.requireProjectEditPermission('vincular pagamento de despacho')) return;
     if (!requireProjectDischargeDate()) return;
     if (!window.currentActiveClient) {
         toast('Nenhum cliente selecionado.', 'warning');
@@ -13065,6 +13163,12 @@ export function toggleViaturaField(checkbox) {
 window.toggleViaturaField = toggleViaturaField;
 
 export function toggleIsencao(checkbox) {
+    const role = (pb.authStore.model?.role || 'USER').toUpperCase();
+    if (role !== 'ADMIN' && role !== 'USER_L2') {
+        if (checkbox) checkbox.checked = !checkbox.checked;
+        toast('Acesso Negado: Aplicar isenção de armazenagem exige nível USER_L2 ou ADMIN.', 'error');
+        return;
+    }
     if (!requireProjectDischargeDate()) {
         if (checkbox) checkbox.checked = !checkbox.checked;
         return;
@@ -13105,6 +13209,11 @@ export function toggleIsencao(checkbox) {
 window.toggleIsencao = toggleIsencao;
 
 export function handleIsencaoChange(selectEl) {
+    const role = (pb.authStore.model?.role || 'USER').toUpperCase();
+    if (role !== 'ADMIN' && role !== 'USER_L2') {
+        toast('Acesso Negado: Aplicar isenção de armazenagem exige nível USER_L2 ou ADMIN.', 'error');
+        return;
+    }
     if (!requireProjectDischargeDate()) return;
     const container = document.getElementById('armazem-form-container');
     if (!container) return;
@@ -13123,6 +13232,11 @@ export function handleIsencaoChange(selectEl) {
 window.handleIsencaoChange = handleIsencaoChange;
 
 export function resetStorageAmount() {
+    const role = (pb.authStore.model?.role || 'USER').toUpperCase();
+    if (role !== 'ADMIN' && role !== 'USER_L2') {
+        toast('Acesso Negado: Alterar o valor de armazenagem exige nível USER_L2 ou ADMIN.', 'error');
+        return;
+    }
     if (!requireProjectDischargeDate()) return;
     const container = document.getElementById('armazem-form-container');
     if (!container) return;
@@ -13363,8 +13477,9 @@ export async function renderArmazemDetails(client, totalBalanceFreight, totalAmo
     if (!container) return;
 
     try {
-        const role = pb.authStore.model?.role || 'USER';
+        const role = (pb.authStore.model?.role || 'USER').toUpperCase();
         const isAdmin = role === 'ADMIN';
+        const isAdminOrL2 = role === 'ADMIN' || role === 'USER_L2';
 
         const formatDateForInput = (dateStr) => {
             if (!dateStr || dateStr === '—') return '';
@@ -13770,6 +13885,7 @@ export async function renderArmazemDetails(client, totalBalanceFreight, totalAmo
 
         const canEmitGuia = allowDelivery && !isStorageBlocked;
         const isEditable = !isDelivered && hasDischargeDate;
+        const canEditStorageExceptions = isEditable && isAdminOrL2;
 
         const formatDateForDisplay = (dateStr) => {
             if (!dateStr) return '';
@@ -13778,14 +13894,22 @@ export async function renderArmazemDetails(client, totalBalanceFreight, totalAmo
         };
 
         const dischargeMissingBannerHtml = !hasDischargeDate ? `
-            <div class="bg-amber-50 border border-amber-200 text-amber-900 p-4 rounded-3xl flex items-start gap-3 border-l-4 border-l-amber-500">
-                <div class="p-2 bg-amber-100 rounded-xl text-amber-600 flex-shrink-0">
-                    <svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="18" rx="2" ry="2"></rect><line x1="16" y1="2" x2="16" y2="6"></line><line x1="8" y1="2" x2="8" y2="6"></line><line x1="3" y1="10" x2="21" y2="10"></line></svg>
+            <div class="bg-amber-50 border border-amber-200 text-amber-900 p-4 rounded-3xl flex flex-col md:flex-row items-start md:items-center justify-between gap-3 border-l-4 border-l-amber-500">
+                <div class="flex items-start gap-3">
+                    <div class="p-2 bg-amber-100 rounded-xl text-amber-600 flex-shrink-0">
+                        <svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="18" rx="2" ry="2"></rect><line x1="16" y1="2" x2="16" y2="6"></line><line x1="8" y1="2" x2="8" y2="6"></line><line x1="3" y1="10" x2="21" y2="10"></line></svg>
+                    </div>
+                    <div>
+                        <h4 class="font-black text-xs uppercase tracking-wider text-amber-900">Data de Descarga Não Definida 🔒</h4>
+                        <p class="text-[11px] text-amber-800 font-semibold mt-1">Os campos da aba de Armazém permanecem bloqueados até que a <strong>Data de Descarga</strong> seja definida na disponibilização da carga.</p>
+                    </div>
                 </div>
-                <div>
-                    <h4 class="font-black text-xs uppercase tracking-wider text-amber-900">Data de Descarga Não Definida 🔒</h4>
-                    <p class="text-[11px] text-amber-800 font-semibold mt-1">Os campos da aba de Armazém permanecem bloqueados até que a <strong>Data de Descarga</strong> seja definida na disponibilização da carga.</p>
-                </div>
+                ${isAdminOrL2 ? `
+                <button type="button" data-allow-without-discharge="true" onclick="ui.promptSetProjectDischargeDate()"
+                    class="px-4 py-2 bg-amber-600 hover:bg-amber-700 text-white rounded-xl text-[10px] font-black uppercase tracking-wider transition-all shadow-sm active:scale-95 cursor-pointer flex items-center gap-1.5 flex-shrink-0">
+                    📅 Definir Data de Descarga
+                </button>
+                ` : ''}
             </div>
         ` : '';
 
@@ -13887,7 +14011,7 @@ export async function renderArmazemDetails(client, totalBalanceFreight, totalAmo
             `;
         }
 
-        const adminPrinterBtnHtml = isAdmin ? `
+        const adminPrinterBtnHtml = isAdminOrL2 ? `
             <button data-allow-without-discharge="true" onclick="ui.openQuickPrinterModal()" 
                 class="w-9 h-[38px] bg-slate-800 hover:bg-slate-900 text-slate-200 hover:text-white rounded-xl flex items-center justify-center transition-all shadow-md active:scale-95 cursor-pointer flex-shrink-0 border border-slate-700" title="Configurar Impressora Ativa (Armazém)">
                 <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"></circle><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z"></path></svg>
@@ -13901,7 +14025,7 @@ export async function renderArmazemDetails(client, totalBalanceFreight, totalAmo
             // Passo 3: Entregue confirmado -> Aparece a Guia Dupla e apenas ela fica ativa
             buttonsHtml = `
                 <div class="${btnSpan} flex gap-1.5 flex-wrap md:flex-nowrap">
-                    ${isAdmin ? `
+                    ${isAdminOrL2 ? `
                         <button onclick="ui.reopenDelivery(${firstRowIndex}, this)" 
                             class="py-2 px-3 bg-rose-600 hover:bg-rose-700 text-white rounded-xl text-[10px] font-black uppercase tracking-wider transition-all shadow-md flex items-center justify-center gap-1.5 active:scale-95 cursor-pointer h-[38px]" title="Reabrir edição da entrega">
                             <svg class="w-3.5 h-3.5" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="11" width="18" height="11" rx="2" ry="2"></rect><path d="M7 11V7a5 5 0 0 1 9.9-1"></path></svg>
@@ -13961,7 +14085,11 @@ export async function renderArmazemDetails(client, totalBalanceFreight, totalAmo
         }
 
         // Badges de Armazenagem
-        const dischargeDateBadge = `
+        const dischargeDateBadge = isAdminOrL2 ? `
+            <button type="button" data-allow-without-discharge="true" onclick="ui.promptSetProjectDischargeDate()" class="font-bold uppercase text-[9px] bg-amber-50 hover:bg-amber-100 text-amber-700 px-2.5 py-1 rounded-lg border border-amber-200 inline-flex items-center gap-1 cursor-pointer transition-colors" title="Clique para definir ou alterar a Data de Descarga (USER_L2 / ADMIN)">
+                📅 Descarga: <strong class="text-amber-900 font-extrabold">${hasDischargeDate ? formatDateForDisplay(dischargeDateStr) : 'NÃO DEFINIDA ⚠️'}</strong>
+            </button>
+        ` : `
             <span class="font-bold uppercase text-[9px] bg-amber-50 text-amber-700 px-2.5 py-1 rounded-lg border border-amber-200 inline-flex items-center gap-1 select-none" title="Data de Descarga definida na disponibilização da carga">
                 Descarga: <strong class="text-amber-900 font-extrabold">${hasDischargeDate ? formatDateForDisplay(dischargeDateStr) : 'NÃO DEFINIDA ⚠️'}</strong>
             </span>
@@ -14168,18 +14296,19 @@ export async function renderArmazemDetails(client, totalBalanceFreight, totalAmo
                         </div>
                     </div>
 
+                    ${isAdminOrL2 ? `
                     <div class="col-span-1 md:col-span-4">
                         <div class="flex items-center justify-between mb-1.5">
-                            <label class="flex items-center gap-1.5 text-[9px] font-black uppercase text-slate-500 ${!isEditable ? 'cursor-not-allowed opacity-60' : 'cursor-pointer hover:text-indigo-600'} transition-colors">
-                                <input type="checkbox" id="check-has-isencao" onchange="ui.toggleIsencao(this)" ${isExempt ? 'checked' : ''} ${!isEditable ? 'disabled' : ''} class="w-3.5 h-3.5 rounded border-slate-300 text-indigo-600 focus:ring-indigo-500 ${!isEditable ? 'cursor-not-allowed' : 'cursor-pointer'}">
+                            <label class="flex items-center gap-1.5 text-[9px] font-black uppercase text-slate-500 ${!canEditStorageExceptions ? 'cursor-not-allowed opacity-60' : 'cursor-pointer hover:text-indigo-600'} transition-colors">
+                                <input type="checkbox" id="check-has-isencao" onchange="ui.toggleIsencao(this)" ${isExempt ? 'checked' : ''} ${!canEditStorageExceptions ? 'disabled' : ''} class="w-3.5 h-3.5 rounded border-slate-300 text-indigo-600 focus:ring-indigo-500 ${!canEditStorageExceptions ? 'cursor-not-allowed' : 'cursor-pointer'}">
                                 <span>🎁 Adicionar Isenção (0 MT)</span>
                             </label>
                             <span class="text-[8px] text-emerald-600 font-bold ${isExempt ? '' : 'hidden'}" id="isencao-active-hint">✅ Armazenagem = 0 MT</span>
                         </div>
                         <div id="isencao-fields-container" class="${isExempt ? '' : 'hidden'} flex gap-1.5">
                             <select id="select-isencao" onchange="ui.handleIsencaoChange(this)"
-                                ${!isEditable || !isExempt ? 'disabled' : ''}
-                                class="w-[125px] py-1.5 px-2 bg-white border border-slate-200 rounded-xl text-[9px] font-bold uppercase tracking-wider focus:ring-2 focus:ring-indigo-500/20 outline-none transition-all ${!isEditable ? 'bg-slate-100 text-slate-400 cursor-not-allowed' : 'text-indigo-700'}">
+                                ${!canEditStorageExceptions || !isExempt ? 'disabled' : ''}
+                                class="w-[125px] py-1.5 px-2 bg-white border border-slate-200 rounded-xl text-[9px] font-bold uppercase tracking-wider focus:ring-2 focus:ring-indigo-500/20 outline-none transition-all ${!canEditStorageExceptions ? 'bg-slate-100 text-slate-400 cursor-not-allowed' : 'text-indigo-700'}">
                                 <option value="">Motivo...</option>
                                 <option value="Atraso no Despacho" ${motivoIsencaoVal.includes('Atraso no Despacho') ? 'selected' : ''}>Atraso no Despacho</option>
                                 <option value="Autorização da Direção" ${motivoIsencaoVal.includes('Autorização da Direção') ? 'selected' : ''}>Autorização Dir.</option>
@@ -14187,11 +14316,21 @@ export async function renderArmazemDetails(client, totalBalanceFreight, totalAmo
                                 <option value="Outro" ${motivoIsencaoVal && !motivoIsencaoVal.includes('Atraso no Despacho') && !motivoIsencaoVal.includes('Autorização') && !motivoIsencaoVal.includes('Erro de Sistema') ? 'selected' : ''}>Outro</option>
                             </select>
                             <input type="text" name="motivoIsencao" value="${motivoIsencaoVal}" placeholder="Descreva o motivo da isenção..." 
-                                ${!isEditable || !isExempt ? 'disabled' : ''}
+                                ${!canEditStorageExceptions || !isExempt ? 'disabled' : ''}
                                 oninput="window.updateArmazemCalculations()"
-                                class="flex-1 py-1.5 px-3 bg-white border border-slate-200 rounded-xl text-[10px] font-normal focus:ring-2 focus:ring-indigo-500/20 outline-none transition-all ${!isEditable ? 'bg-slate-100 text-slate-400 cursor-not-allowed' : ''}">
+                                class="flex-1 py-1.5 px-3 bg-white border border-slate-200 rounded-xl text-[10px] font-normal focus:ring-2 focus:ring-indigo-500/20 outline-none transition-all ${!canEditStorageExceptions ? 'bg-slate-100 text-slate-400 cursor-not-allowed' : ''}">
                         </div>
                     </div>
+                    ` : (isExempt ? `
+                    <div class="col-span-1 md:col-span-4">
+                        <input type="checkbox" id="check-has-isencao" checked disabled class="hidden">
+                        <input type="hidden" name="motivoIsencao" value="${motivoIsencaoVal}">
+                        <div class="py-2 px-3 bg-emerald-50 border border-emerald-200 rounded-xl text-[10px] font-black text-emerald-700 flex items-center gap-1.5">
+                            <span>✅ Isenção Ativa (0 MT)</span>
+                            ${motivoIsencaoVal ? `<span class="font-semibold text-emerald-600 truncate">— ${motivoIsencaoVal}</span>` : ''}
+                        </div>
+                    </div>
+                    ` : '')}
 
                     <div id="storage-payment-section" class="col-span-1 md:col-span-3 ${isExempt || (storageCost === 0 && !isNegotiated) ? 'hidden' : ''}">
                         <div class="flex items-center justify-between mb-1.5 gap-1">
@@ -14210,10 +14349,10 @@ export async function renderArmazemDetails(client, totalBalanceFreight, totalAmo
                                     data-standard-cost="${standardStorageCost}"
                                     data-user-edited="false"
                                     oninput="this.dataset.userEdited='true'; window.updateArmazemCalculations()"
-                                    ${!isEditable || isExempt ? 'disabled' : ''}
+                                    ${!canEditStorageExceptions || isExempt ? 'disabled' : ''}
                                     placeholder="${formatMZN(standardStorageCost)}"
-                                    title="Valor da armazenagem a pagar (gravado na coluna STORAGE VALUE)"
-                                    class="w-full text-center py-2 px-1.5 bg-white border border-slate-200 rounded-xl text-[11px] font-black text-slate-800 focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500 outline-none transition-all ${!isEditable || isExempt ? 'bg-slate-100 text-slate-400 cursor-not-allowed' : ''}">
+                                    title="${!isAdminOrL2 ? 'Apenas USER_L2 ou ADMIN podem alterar/negociar o valor da armazenagem' : 'Valor da armazenagem a pagar (gravado na coluna STORAGE VALUE)'}"
+                                    class="w-full text-center py-2 px-1.5 bg-white border border-slate-200 rounded-xl text-[11px] font-black text-slate-800 focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500 outline-none transition-all ${!canEditStorageExceptions || isExempt ? 'bg-slate-100 text-slate-400 cursor-not-allowed' : ''}">
                             </div>
                             <div class="w-[105px] shrink-0">
                                 <select name="storagePaid" 
@@ -14436,6 +14575,7 @@ export async function renderArmazemDetails(client, totalBalanceFreight, totalAmo
  * Grava dados da linha operacional do Armazém no GSheet
  */
 export async function saveArmazemRow(originalIndex, buttonEl) {
+    if (typeof window.requireProjectEditPermission === 'function' && !window.requireProjectEditPermission('gravar dados de armazém')) return;
     if (!requireProjectDischargeDate()) return;
     const container = buttonEl.closest('#armazem-operations-container') || buttonEl.closest('#armazem-form-container') || document;
     if (!container) return;
@@ -14843,6 +14983,7 @@ export async function saveArmazemRow(originalIndex, buttonEl) {
  * Confirma a entrega da carga (marca como ENTREGUE) e bloqueia edições
  */
 export async function confirmDelivery(originalIndex, buttonEl) {
+    if (typeof window.requireProjectEditPermission === 'function' && !window.requireProjectEditPermission('confirmar entrega')) return;
     if (!requireProjectDischargeDate()) return;
     const container = buttonEl.closest('#armazem-operations-container') || buttonEl.closest('#armazem-form-container') || document;
     if (!container) return;
@@ -14941,9 +15082,14 @@ export async function confirmDelivery(originalIndex, buttonEl) {
 }
 
 /**
- * Reabre a entrega da carga permitindo edições (apenas Admin)
+ * Reabre a entrega da carga permitindo edições (USER_L2 e Admin)
  */
 export async function reopenDelivery(originalIndex, buttonEl) {
+    const role = (pb.authStore.model?.role || 'USER').toUpperCase();
+    if (role !== 'ADMIN' && role !== 'USER_L2') {
+        toast('Acesso Negado: Reabrir a entrega exige nível USER_L2 ou ADMIN.', 'error');
+        return;
+    }
     if (!confirm('Deseja reabrir a edição da entrega para este cliente?')) {
         return;
     }
@@ -18384,6 +18530,7 @@ export function getAllProjectsClients() {
     state.confirm.allClientsCache = allClients;
     return allClients;
 }
+window.getAllProjectsClients = getAllProjectsClients;
 
 export function setConfirmDashboardTab(tab) {
     if (!state.confirm) state.confirm = {};
@@ -18391,44 +18538,86 @@ export function setConfirmDashboardTab(tab) {
 
     const tabNormal = document.getElementById('tab-confirm-normal');
     const tabVerify = document.getElementById('tab-confirm-verify');
+    const tabQueue = document.getElementById('tab-confirm-queue');
     
     const normalContainer = document.getElementById('confirm-normal-container');
     const projectsList = document.getElementById('confirm-projects-list');
     const intervalBar = document.getElementById('confirm-interval-bar');
     const verifyContainer = document.getElementById('confirm-verify-container');
+    const queueContainer = document.getElementById('confirm-queue-container');
     
     const searchBar = document.getElementById('input-confirm-project-search')?.parentElement?.parentElement;
-    const btnNewProject = document.querySelector('button[onclick="openConfirmProjectModal()"]');
+    const btnNewProject = document.getElementById('btn-confirm-new-project');
+
+    const setActiveBtn = (el, active) => {
+        if (!el) return;
+        if (active) {
+            el.classList.add('bg-white', 'shadow-sm', 'text-black');
+            el.classList.remove('text-gray-500');
+        } else {
+            el.classList.remove('bg-white', 'shadow-sm', 'text-black');
+            el.classList.add('text-gray-500');
+        }
+    };
+
+    setActiveBtn(tabNormal, tab === 'normal');
+    setActiveBtn(tabVerify, tab === 'verify');
+    setActiveBtn(tabQueue, tab === 'queue');
+
+    if (tab !== 'queue' && typeof window.stopConfirmQueue === 'function') {
+        window.stopConfirmQueue();
+    }
 
     if (tab === 'normal') {
-        tabNormal?.classList.add('bg-white', 'shadow-sm', 'text-black');
-        tabNormal?.classList.remove('text-gray-500');
-        tabVerify?.classList.remove('bg-white', 'shadow-sm', 'text-black');
-        tabVerify?.classList.add('text-gray-500');
-        
         if (normalContainer) normalContainer.classList.remove('hidden');
         if (projectsList) projectsList.classList.remove('hidden');
         if (intervalBar) intervalBar.classList.remove('hidden');
         if (verifyContainer) verifyContainer.classList.add('hidden');
+        if (queueContainer) queueContainer.classList.add('hidden');
         
         if (searchBar) searchBar.classList.remove('hidden');
         if (btnNewProject) {
-            const role = pb.authStore.model?.role || 'USER';
-            btnNewProject.style.display = role === 'ADMIN' ? 'flex' : 'none';
+            const role = (pb.authStore.model?.role || 'USER').toUpperCase();
+            btnNewProject.classList.toggle('hidden', role !== 'ADMIN');
+        }
+        const btnTeams = document.getElementById('btn-confirm-team-groups');
+        if (btnTeams) {
+            const role = (pb.authStore.model?.role || 'USER').toUpperCase();
+            btnTeams.classList.toggle('hidden', role !== 'ADMIN');
+        }
+        if (typeof window.updateCoverageRequestsBadgeUI === 'function') {
+            window.updateCoverageRequestsBadgeUI();
+        }
+    } else if (tab === 'queue') {
+        if (normalContainer) normalContainer.classList.add('hidden');
+        if (projectsList) projectsList.classList.add('hidden');
+        if (intervalBar) intervalBar.classList.add('hidden');
+        if (verifyContainer) verifyContainer.classList.add('hidden');
+        if (queueContainer) queueContainer.classList.remove('hidden');
+
+        if (searchBar) searchBar.classList.add('hidden');
+        if (btnNewProject) btnNewProject.classList.add('hidden');
+        const btnTeams = document.getElementById('btn-confirm-team-groups');
+        if (btnTeams) btnTeams.classList.add('hidden');
+        const btnCov = document.getElementById('btn-confirm-coverage-requests');
+        if (btnCov) btnCov.classList.add('hidden');
+
+        if (typeof window.initConfirmQueue === 'function') {
+            window.initConfirmQueue();
         }
     } else {
-        tabVerify?.classList.add('bg-white', 'shadow-sm', 'text-black');
-        tabVerify?.classList.remove('text-gray-500');
-        tabNormal?.classList.remove('bg-white', 'shadow-sm', 'text-black');
-        tabNormal?.classList.add('text-gray-500');
-        
         if (normalContainer) normalContainer.classList.add('hidden');
         if (projectsList) projectsList.classList.add('hidden');
         if (intervalBar) intervalBar.classList.add('hidden');
         if (verifyContainer) verifyContainer.classList.remove('hidden');
+        if (queueContainer) queueContainer.classList.add('hidden');
         
         if (searchBar) searchBar.classList.add('hidden');
-        if (btnNewProject) btnNewProject.style.display = 'none';
+        if (btnNewProject) btnNewProject.classList.add('hidden');
+        const btnTeams = document.getElementById('btn-confirm-team-groups');
+        if (btnTeams) btnTeams.classList.add('hidden');
+        const btnCov = document.getElementById('btn-confirm-coverage-requests');
+        if (btnCov) btnCov.classList.add('hidden');
         
         renderVerifyClients();
     }
@@ -19668,9 +19857,14 @@ window.selectPautaSearchResult = function(code) {
 
 
 /**
- * Permite a qualquer operador definir ou alterar rapidamente a data de descarga do projeto ativo
+ * Permite a USER_L2 e ADMIN definir ou alterar rapidamente a data de descarga do projeto ativo
  */
 export async function promptSetProjectDischargeDate() {
+    const role = (pb.authStore.model?.role || 'USER').toUpperCase();
+    if (role !== 'ADMIN' && role !== 'USER_L2') {
+        toast('Acesso Negado: Definir ou alterar a Data de Descarga exige nível USER_L2 ou ADMIN.', 'error');
+        return;
+    }
     const current = state.confirm?.dischargeDate || '';
     const newDateStr = prompt(
         'Introduza a Data de Descarga para este projeto (formato DD/MM/AAAA ou AAAA-MM-DD):\n(Deixar em branco para remover)',

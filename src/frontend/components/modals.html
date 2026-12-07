@@ -1045,6 +1045,33 @@
                         <label class="block text-[10px] font-bold uppercase mb-1 text-gray-400">Data de Descarga (Contentor)</label>
                         <input type="date" id="input-project-discharge-date" class="w-full p-3 border-2 border-gray-100 focus:border-black outline-none rounded-lg font-bold text-xs bg-gray-50">
                     </div>
+                    <div class="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-2 border-t border-gray-100">
+                        <div>
+                            <label class="block text-[10px] font-bold uppercase mb-1 text-gray-400">Responsável Principal</label>
+                            <select id="input-project-owner" onchange="window.onProjectOwnerSelectChange(this.value, 'input-project-group')" class="w-full p-2.5 border-2 border-gray-100 focus:border-black outline-none rounded-lg font-bold text-xs bg-gray-50">
+                                <option value="">🔓 NENHUM (LIVRE)</option>
+                            </select>
+                        </div>
+                        <div>
+                            <div class="flex items-center justify-between mb-1">
+                                <label class="block text-[10px] font-bold uppercase text-gray-400">Grupo de Cobertura</label>
+                                <button type="button" onclick="window.openTeamGroupsModal()" class="text-[9px] font-black uppercase text-indigo-600 hover:underline cursor-pointer">+ Grupos</button>
+                            </div>
+                            <select id="input-project-group" class="w-full p-2.5 border-2 border-gray-100 focus:border-black outline-none rounded-lg font-bold text-xs bg-gray-50">
+                                <option value="">SEM GRUPO</option>
+                            </select>
+                        </div>
+                    </div>
+
+                    <div class="p-3 rounded-xl bg-amber-50/70 border border-amber-200/80 space-y-2">
+                        <label class="flex items-center gap-2 cursor-pointer select-none">
+                            <input type="checkbox" id="input-project-coverage-approved" onchange="window.toggleProjectCoverageReasonInput(this.checked)" class="w-4 h-4 rounded text-amber-600 cursor-pointer">
+                            <span class="text-[10px] font-black uppercase text-amber-900">🔓 Autorizar cobertura do grupo antes da descarga</span>
+                        </label>
+                        <div id="project-coverage-reason-wrap" class="hidden">
+                            <input type="text" id="input-project-coverage-reason" placeholder="Motivo da autorização (ex: Responsável ausente / férias)..." class="w-full p-2 border border-amber-200 focus:border-amber-500 outline-none rounded-lg font-semibold text-[11px] bg-white">
+                        </div>
+                    </div>
 
                     <div class="pt-4 flex gap-2">
                         <button id="btn-confirm-project-save" onclick="saveConfirmProject()" class="flex-1 bg-black text-white py-4 rounded-xl font-bold uppercase text-[10px] shadow-lg active:scale-95 transition-all">GRAVAR PROJETO</button>

@@ -1,0 +1,351 @@
+<!DOCTYPE html>
+<html lang="pt-PT">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Painel de Senhas | Júpiter Logistics</title>
+    <script src="https://unpkg.com/@tailwindcss/browser@4"></script>
+    <script src="https://cdn.jsdelivr.net/npm/pocketbase@0.26.9/dist/pocketbase.umd.js"></script>
+    <script src="/config.js"></script>
+    <style>
+        @keyframes pulseCall {
+            0%, 100% { transform: scale(1); box-shadow: 0 0 0 0 rgba(99, 102, 241, 0.5); }
+            50% { transform: scale(1.02); box-shadow: 0 0 40px 8px rgba(99, 102, 241, 0.35); }
+        }
+        .call-flash {
+            animation: pulseCall 0.9s ease-in-out 3;
+        }
+    </style>
+</head>
+<body class="bg-slate-950 text-white h-screen w-screen overflow-hidden flex flex-col select-none">
+    <!-- Barra Superior -->
+    <header class="px-8 py-4 bg-slate-900/90 border-b border-slate-800 flex items-center justify-between shrink-0">
+        <div class="flex items-center gap-4">
+            <div class="w-11 h-11 rounded-2xl bg-indigo-600 flex items-center justify-center text-2xl shadow-lg">🎫</div>
+            <div>
+                <h1 class="text-xl font-black uppercase tracking-wider text-white">JÚPITER LOGISTICS</h1>
+                <p class="text-xs font-bold uppercase tracking-widest text-slate-400">Painel de Chamada • Atendimento ao Cliente</p>
+            </div>
+        </div>
+        <div class="flex items-center gap-4">
+            <span id="tv-live-status" class="inline-flex items-center gap-2 px-3 py-1.5 rounded-full bg-emerald-500/15 border border-emerald-500/30 text-emerald-400 text-xs font-black uppercase tracking-wider">
+                <span class="w-2.5 h-2.5 rounded-full bg-emerald-400 animate-pulse"></span>
+                Tempo Real
+            </span>
+            <button id="btn-toggle-voice" onclick="toggleVoice()" class="px-4 py-2 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 text-xs font-black uppercase tracking-wider cursor-pointer transition-all shadow-md">
+                🔊 Som &amp; Voz Ativos
+            </button>
+            <button onclick="speakTicket({ ticketCode: 'N-001' }, true)" class="px-3 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-black uppercase tracking-wider cursor-pointer transition-all shadow-md" title="Testar Voz e Desbloquear Áudio do Navegador">
+                🗣️ Testar Voz
+            </button>
+            <button onclick="toggleFullscreen()" class="px-3.5 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-200 text-xs font-black uppercase tracking-wider cursor-pointer transition-all" title="Ecrã Inteiro">
+                ⛶ TV
+            </button>
+            <div class="text-right pl-2 border-l border-slate-800">
+                <div id="tv-clock" class="text-2xl font-black font-mono tracking-tight text-white leading-none">00:00:00</div>
+                <div id="tv-date" class="text-[11px] font-bold uppercase text-slate-400 mt-0.5">--/--/----</div>
+            </div>
+        </div>
+    </header>
+
+    <!-- Conteúdo Principal -->
+    <main class="flex-1 grid grid-cols-1 lg:grid-cols-12 gap-6 p-6 overflow-hidden">
+        <!-- Esquerda: Senha Chamada Agora -->
+        <section class="lg:col-span-8 flex flex-col justify-center">
+            <div id="tv-current-card" class="h-full rounded-[2rem] bg-gradient-to-br from-slate-900 via-slate-900 to-indigo-950/80 border-2 border-slate-800 p-8 md:p-12 flex flex-col items-center justify-center text-center shadow-2xl relative overflow-hidden">
+                <div id="tv-prio-badge" class="px-5 py-2 rounded-full text-sm font-black uppercase tracking-widest bg-slate-800 text-slate-300 border border-slate-700 mb-6">
+                    AGUARDANDO CHAMADA
+                </div>
+                <div id="tv-ticket-code" class="text-[7rem] md:text-[10rem] font-black tracking-wider leading-none text-white drop-shadow-lg">
+                    ---
+                </div>
+                <div id="tv-client-name" class="text-3xl md:text-4xl font-black uppercase text-indigo-200 mt-6 max-w-3xl truncate">
+                    Bem-vindo à Júpiter Logistics
+                </div>
+                <div id="tv-project-info" class="text-base md:text-lg font-bold uppercase tracking-widest text-slate-400 mt-2">
+                    Aguarde a chamada da sua senha
+                </div>
+                <div id="tv-desk-box" class="mt-10 px-10 py-5 rounded-3xl bg-indigo-600/20 border-2 border-indigo-400/50 inline-flex flex-col items-center">
+                    <span class="text-xs font-black uppercase tracking-widest text-indigo-300">Dirija-se ao</span>
+                    <span id="tv-desk-name" class="text-4xl md:text-5xl font-black uppercase tracking-wide text-white mt-1">BALCÃO</span>
+                </div>
+            </div>
+        </section>
+
+        <!-- Direita: Últimas Chamadas + Em Espera -->
+        <aside class="lg:col-span-4 flex flex-col gap-5 overflow-hidden">
+            <div class="flex-1 bg-slate-900/90 border border-slate-800 rounded-3xl p-5 flex flex-col overflow-hidden">
+                <h2 class="text-xs font-black uppercase tracking-widest text-indigo-400 mb-3 flex items-center justify-between">
+                    <span>📢 Últimas Chamadas</span>
+                    <span id="tv-called-count" class="text-slate-500">0</span>
+                </h2>
+                <div id="tv-history-list" class="space-y-2.5 overflow-y-auto flex-1">
+                    <p class="text-sm text-slate-500 font-bold text-center py-8 uppercase">Sem chamadas ainda</p>
+                </div>
+            </div>
+
+            <div class="h-[38%] bg-slate-900/90 border border-slate-800 rounded-3xl p-5 flex flex-col overflow-hidden">
+                <h2 class="text-xs font-black uppercase tracking-widest text-emerald-400 mb-3 flex items-center justify-between">
+                    <span>⏳ Próximos em Espera</span>
+                    <span id="tv-waiting-count" class="px-2 py-0.5 rounded-full bg-emerald-500/20 text-emerald-300">0</span>
+                </h2>
+                <div id="tv-waiting-list" class="space-y-2 overflow-y-auto flex-1">
+                    <p class="text-xs text-slate-500 font-bold text-center py-4 uppercase">Fila vazia</p>
+                </div>
+            </div>
+        </aside>
+    </main>
+
+    <script>
+        const PB_URL = (window.POCKETBASE_CONFIG && window.POCKETBASE_CONFIG.POCKETBASE_URL) || 'https://pocketbase.mycloudspaces.com';
+        const pb = new PocketBase(PB_URL);
+        pb.autoCancellation(false);
+
+        const PRIO_META = {
+            URGENTE: { label: '🔴 URGENTE / VIP', cls: 'bg-rose-600 text-white border-rose-400', weight: 1 },
+            PRIORITARIO: { label: '🟡 PRIORITÁRIO LEGAL', cls: 'bg-amber-500 text-slate-950 border-amber-300', weight: 2 },
+            LEVANTAMENTO: { label: '🟢 LEVANTAMENTO RÁPIDO', cls: 'bg-emerald-600 text-white border-emerald-400', weight: 3 },
+            NORMAL: { label: '⚪ ATENDIMENTO NORMAL', cls: 'bg-slate-700 text-white border-slate-500', weight: 4 }
+        };
+
+        let voiceEnabled = true;
+        let lastAnnouncedKey = '';
+        let currentDateKey = '';
+        let cachedPtVoice = null;
+
+        function loadBestPtVoice() {
+            if (!('speechSynthesis' in window)) return null;
+            const voices = window.speechSynthesis.getVoices() || [];
+            const ptVoices = voices.filter(v => v.lang && v.lang.toLowerCase().startsWith('pt'));
+            if (!ptVoices.length) return null;
+            cachedPtVoice =
+                ptVoices.find(v => /pt-pt/i.test(v.lang) && /natural|online|google|raquel|duarte/i.test(v.name)) ||
+                ptVoices.find(v => /pt-pt/i.test(v.lang)) ||
+                ptVoices.find(v => /pt-br/i.test(v.lang) && /natural|online|google|francisca|maria/i.test(v.name)) ||
+                ptVoices[0];
+            return cachedPtVoice;
+        }
+        if ('speechSynthesis' in window) {
+            loadBestPtVoice();
+            window.speechSynthesis.onvoiceschanged = () => loadBestPtVoice();
+        }
+
+        function getTodayKey() {
+            const d = new Date();
+            return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+        }
+
+        function updateClock() {
+            const now = new Date();
+            document.getElementById('tv-clock').textContent = now.toLocaleTimeString('pt-PT');
+            document.getElementById('tv-date').textContent = now.toLocaleDateString('pt-PT', { weekday: 'short', day: '2-digit', month: '2-digit', year: 'numeric' });
+        }
+        setInterval(updateClock, 1000);
+        updateClock();
+
+        function toggleFullscreen() {
+            if (!document.fullscreenElement) {
+                document.documentElement.requestFullscreen?.().catch(() => {});
+            } else {
+                document.exitFullscreen?.().catch(() => {});
+            }
+        }
+
+        function playChime() {
+            try {
+                const AudioCtx = window.AudioContext || window.webkitAudioContext;
+                if (!AudioCtx) return;
+                const ctx = new AudioCtx();
+                const now = ctx.currentTime;
+                [[587.33, 0, 0.25], [880.0, 0.22, 0.45]].forEach(([freq, offset, dur]) => {
+                    const osc = ctx.createOscillator();
+                    const gain = ctx.createGain();
+                    osc.type = 'sine';
+                    osc.frequency.setValueAtTime(freq, now + offset);
+                    gain.gain.setValueAtTime(0.001, now + offset);
+                    gain.gain.exponentialRampToValueAtTime(0.25, now + offset + 0.03);
+                    gain.gain.exponentialRampToValueAtTime(0.001, now + offset + dur);
+                    osc.connect(gain);
+                    gain.connect(ctx.destination);
+                    osc.start(now + offset);
+                    osc.stop(now + offset + dur);
+                });
+            } catch (_) {}
+        }
+
+        function formatCodeSpeech(code) {
+            const parts = String(code || '').split('-');
+            if (parts.length === 2 && !isNaN(parseInt(parts[1], 10))) {
+                return `${parts[0]}, ${parseInt(parts[1], 10)}`;
+            }
+            return String(code || '').replace(/-/g, ' ');
+        }
+
+        function speakTicket(ticket, isTest = false) {
+            if (!voiceEnabled || !ticket) return;
+            playChime();
+            if (!('speechSynthesis' in window)) return;
+            try {
+                window.speechSynthesis.cancel();
+                const spokenCode = formatCodeSpeech(ticket.ticketCode);
+                const desk = ticket.deskName || 'balcão de atendimento';
+                const prioPrefix = ticket.priority === 'URGENTE'
+                    ? 'Atendimento urgente. '
+                    : (ticket.priority === 'PRIORITARIO' ? 'Atendimento prioritário. ' : '');
+                const text = isTest
+                    ? 'Painel de senhas com voz ativa. Bem-vindo à Júpiter Logistics.'
+                    : `${prioPrefix}Senha ${spokenCode}. ${ticket.clientName || ''}. Por favor, dirija-se ao ${desk}.`;
+                const utter = new SpeechSynthesisUtterance(text);
+                const ptVoice = cachedPtVoice || loadBestPtVoice();
+                if (ptVoice) {
+                    utter.voice = ptVoice;
+                    utter.lang = ptVoice.lang;
+                } else {
+                    utter.lang = 'pt-PT';
+                }
+                utter.rate = 0.94;
+                utter.pitch = 1.0;
+                utter.volume = 1.0;
+                setTimeout(() => window.speechSynthesis.speak(utter), 450);
+            } catch (_) {}
+        }
+
+        function toggleVoice() {
+            voiceEnabled = !voiceEnabled;
+            const btn = document.getElementById('btn-toggle-voice');
+            if (voiceEnabled) {
+                btn.textContent = '🔊 Som & Voz Ativos';
+                btn.className = 'px-4 py-2 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 text-xs font-black uppercase tracking-wider cursor-pointer transition-all shadow-md';
+                speakTicket({ ticketCode: 'N-001' }, true);
+            } else {
+                btn.textContent = '🔇 Som & Voz Desativados';
+                btn.className = 'px-4 py-2 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 text-xs font-black uppercase tracking-wider cursor-pointer transition-all shadow-md';
+                if ('speechSynthesis' in window) window.speechSynthesis.cancel();
+            }
+        }
+
+        function escapeHtml(str) {
+            return String(str ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+        }
+
+        async function loadAndRender() {
+            const dateKey = getTodayKey();
+            const sheetKey = `QUEUE_${dateKey}`;
+            try {
+                const events = await pb.collection('confirm_events').getFullList({
+                    filter: `sheet_id = "${sheetKey}"`,
+                    sort: 'created'
+                });
+                const map = new Map();
+                (events || []).forEach(ev => {
+                    const p = ev.payload || {};
+                    if (ev.type === 'QUEUE_TICKET_CREATE') {
+                        const tid = p.ticketId || ev.id;
+                        map.set(tid, { ...p, ticketId: tid, createdAt: p.createdAt || ev.created });
+                    } else if (ev.type === 'QUEUE_TICKET_UPDATE' && p.ticketId && map.has(p.ticketId)) {
+                        map.set(p.ticketId, { ...map.get(p.ticketId), ...p });
+                    }
+                });
+
+                const tickets = Array.from(map.values());
+                const called = tickets
+                    .filter(t => t.calledAt && (t.status === 'CALLING' || t.status === 'DONE'))
+                    .sort((a, b) => new Date(b.calledAt).getTime() - new Date(a.calledAt).getTime());
+
+                const waiting = tickets
+                    .filter(t => t.status === 'WAITING')
+                    .sort((a, b) => {
+                        const wa = (PRIO_META[a.priority] || PRIO_META.NORMAL).weight;
+                        const wb = (PRIO_META[b.priority] || PRIO_META.NORMAL).weight;
+                        if (wa !== wb) return wa - wb;
+                        return new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime();
+                    });
+
+                const latest = called[0] || null;
+                if (latest) {
+                    const meta = PRIO_META[latest.priority] || PRIO_META.NORMAL;
+                    const badgeEl = document.getElementById('tv-prio-badge');
+                    badgeEl.textContent = meta.label;
+                    badgeEl.className = `px-5 py-2 rounded-full text-sm font-black uppercase tracking-widest border mb-6 ${meta.cls}`;
+                    document.getElementById('tv-ticket-code').textContent = latest.ticketCode || '---';
+                    document.getElementById('tv-client-name').textContent = latest.clientName || 'Cliente';
+                    document.getElementById('tv-project-info').textContent = `PROJETO ${latest.projectName || '—'}${latest.clientCode ? ' • ' + latest.clientCode : ''}`;
+                    document.getElementById('tv-desk-name').textContent = latest.deskName || 'BALCÃO';
+
+                    const announceKey = `${latest.ticketId}::${latest.calledAt}`;
+                    if (lastAnnouncedKey && lastAnnouncedKey !== announceKey) {
+                        const card = document.getElementById('tv-current-card');
+                        card.classList.remove('call-flash');
+                        void card.offsetWidth;
+                        card.classList.add('call-flash');
+                        speakTicket(latest);
+                    }
+                    lastAnnouncedKey = announceKey;
+                }
+
+                // Últimas 5 chamadas
+                const history = called.slice(0, 6);
+                document.getElementById('tv-called-count').textContent = String(called.length);
+                document.getElementById('tv-history-list').innerHTML = history.length > 0
+                    ? history.map((t, i) => {
+                        const meta = PRIO_META[t.priority] || PRIO_META.NORMAL;
+                        const time = t.calledAt ? new Date(t.calledAt).toLocaleTimeString('pt-PT', { hour: '2-digit', minute: '2-digit' }) : '';
+                        return `
+                            <div class="p-3 rounded-2xl border ${i === 0 ? 'bg-indigo-600/25 border-indigo-400/50' : 'bg-slate-800/70 border-slate-700/70'} flex items-center justify-between gap-3">
+                                <div class="flex items-center gap-3 min-w-0">
+                                    <span class="px-2.5 py-1 rounded-xl text-base font-black border ${meta.cls} shrink-0">${escapeHtml(t.ticketCode)}</span>
+                                    <div class="min-w-0">
+                                        <p class="text-sm font-black uppercase text-white truncate">${escapeHtml(t.clientName)}</p>
+                                        <p class="text-[11px] font-bold text-slate-400 uppercase truncate">${escapeHtml(t.deskName || 'Balcão')} • Proj ${escapeHtml(t.projectName)}</p>
+                                    </div>
+                                </div>
+                                <span class="text-xs font-mono font-bold text-slate-400 shrink-0">${time}</span>
+                            </div>
+                        `;
+                    }).join('')
+                    : '<p class="text-sm text-slate-500 font-bold text-center py-8 uppercase">Sem chamadas ainda</p>';
+
+                // Próximos em espera
+                document.getElementById('tv-waiting-count').textContent = String(waiting.length);
+                document.getElementById('tv-waiting-list').innerHTML = waiting.length > 0
+                    ? waiting.slice(0, 6).map((t, i) => {
+                        const meta = PRIO_META[t.priority] || PRIO_META.NORMAL;
+                        return `
+                            <div class="px-3 py-2 rounded-xl bg-slate-800/60 border border-slate-700/60 flex items-center justify-between gap-2">
+                                <div class="flex items-center gap-2.5 min-w-0">
+                                    <span class="text-xs font-black text-slate-500">#${i + 1}</span>
+                                    <span class="px-2 py-0.5 rounded-lg text-xs font-black border ${meta.cls}">${escapeHtml(t.ticketCode)}</span>
+                                    <span class="text-xs font-bold uppercase text-slate-200 truncate">${escapeHtml(t.clientName)}</span>
+                                </div>
+                                <span class="text-[10px] font-bold text-slate-400 shrink-0">P.${escapeHtml(t.projectName)}</span>
+                            </div>
+                        `;
+                    }).join('')
+                    : '<p class="text-xs text-slate-500 font-bold text-center py-4 uppercase">Fila vazia</p>';
+            } catch (err) {
+                console.warn('[PAINEL-TV] Aviso ao carregar fila:', err.message);
+            }
+        }
+
+        async function startPanel() {
+            currentDateKey = getTodayKey();
+            await loadAndRender();
+            const sheetKey = `QUEUE_${currentDateKey}`;
+            try {
+                await pb.collection('confirm_events').subscribe('*', (e) => {
+                    if (e?.record?.sheet_id === sheetKey) loadAndRender();
+                });
+            } catch (_) {}
+            setInterval(() => {
+                if (getTodayKey() !== currentDateKey) {
+                    location.reload();
+                    return;
+                }
+                loadAndRender();
+            }, 5000);
+        }
+
+        startPanel();
+    </script>
+</body>
+</html>

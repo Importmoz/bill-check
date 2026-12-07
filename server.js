@@ -60,6 +60,11 @@ app.use(express.static(path.join(__dirname, 'src', 'frontend'), {
   }
 }));
 
+// Rota dedicada para o Painel TV de Senhas (Sala de Espera)
+app.get('/painel-senhas', (req, res) => {
+  res.sendFile(path.join(__dirname, 'src', 'frontend', 'painel-senhas.html'));
+});
+
 // Rota de configuração para o PocketBase
 app.get('/config.js', (req, res) => {
   const pocketbaseUrl = process.env.POCKETBASE_URL || 'https://pocketbase.mycloudspaces.com';

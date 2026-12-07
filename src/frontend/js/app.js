@@ -3,8 +3,10 @@
  */
 import { initializeApp } from './init.js';
 import * as api from './api.js';
-import * as ui from './ui.js?v=20261127_02';
+import * as ui from './ui.js?v=20261207_23';
 import * as etaUi from './etaUi.js?v=20261113_01';
+import * as queueUi from './queueUi.js?v=20261207_01';
+import * as projectAssignmentUi from './projectAssignmentUi.js?v=20261207_24';
 import * as utils from './utils.js';
 import { printService } from './printService.js';
 
@@ -1746,19 +1748,25 @@ async function showConfirm() {
     if (typeof window.setConfirmDashboardTab === 'function') {
         window.setConfirmDashboardTab('normal');
     }
+    if (typeof window.refreshConfirmQueueCountBadge === 'function') {
+        window.refreshConfirmQueueCountBadge();
+    }
     loadConfirmProjects();
 }
 
 async function loadConfirmProjects() {
     try {
-        const role = api.pb.authStore.model?.role || 'USER';
-        const btnNewProject = document.querySelector('button[onclick="openConfirmProjectModal()"]');
+        const role = (api.pb.authStore.model?.role || 'USER').toUpperCase();
+        const btnNewProject = document.getElementById('btn-confirm-new-project');
         if (btnNewProject) {
-            btnNewProject.style.display = role === 'ADMIN' ? 'flex' : 'none';
+            btnNewProject.classList.toggle('hidden', role !== 'ADMIN');
         }
         const projects = await api.getConfirmProjects();
         if (!state.confirm) state.confirm = {};
         state.confirm.projects = projects;
+        if (typeof window.loadProjectAssignmentsAndTeams === 'function') {
+            await window.loadProjectAssignmentsAndTeams();
+        }
         ui.renderConfirmProjects(projects);
     } catch (err) {
         console.error("Erro ao carregar projetos:", err);
@@ -1812,6 +1820,9 @@ async function openConfirmProjectModal(projectId = null) {
                 dischargeInput.value = '';
             }
         }
+        if (typeof window.populateProjectModalAssignmentFields === 'function') {
+            await window.populateProjectModalAssignmentFields(p || { id: projectId });
+        }
     } else {
         title.innerText = "NOVO PROJETO";
         idInput.value = "";
@@ -1820,6 +1831,9 @@ async function openConfirmProjectModal(projectId = null) {
         driveInput.value = "";
         dischargeInput.value = "";
         if (delContainer) delContainer.classList.add('hidden');
+        if (typeof window.populateProjectModalAssignmentFields === 'function') {
+            await window.populateProjectModalAssignmentFields(null);
+        }
     }
     ui.openModal('modal-confirm-project');
 }
@@ -1847,7 +1861,32 @@ async function saveConfirmProject() {
     const btn = document.getElementById('btn-confirm-project-save');
     ui.setBtnLoading(btn, true);
     try {
-        await api.saveConfirmProject(data);
+        const savedProj = await api.saveConfirmProject(data);
+
+        // Guardar atribuição de Responsável, Grupo e Cobertura selecionados no popup
+        const ownerSel = document.getElementById('input-project-owner');
+        const groupSel = document.getElementById('input-project-group');
+        const covChk = document.getElementById('input-project-coverage-approved');
+        const covReasonInput = document.getElementById('input-project-coverage-reason');
+        if (ownerSel || groupSel) {
+            const ownerId = ownerSel?.value || '';
+            const ownerName = ownerId ? (ownerSel?.selectedOptions?.[0]?.dataset?.name || '') : '';
+            const groupId = groupSel?.value || '';
+            const groupName = groupId ? (groupSel?.selectedOptions?.[0]?.dataset?.name || '') : '';
+            const groupCoverageApproved = Boolean(covChk?.checked && groupId);
+            const coverageReason = groupCoverageApproved ? (covReasonInput?.value || '').trim() : '';
+            await api.saveProjectAssignment({
+                projectId: savedProj?.id || projId || '',
+                sheetId: data.sheetId,
+                projectName: data.name,
+                ownerId,
+                ownerName,
+                groupId,
+                groupName,
+                groupCoverageApproved,
+                coverageReason
+            });
+        }
         
         // Gravar a data de descarga na planilha (fallback / redundância)
         if (data.sheetId) {
@@ -2267,6 +2306,11 @@ async function submitAddConfirmArticle(e) {
 }
 
 function openAddConfirmClientModal() {
+    const role = (api.pb.authStore.model?.role || 'USER').toUpperCase();
+    if (role !== 'ADMIN') {
+        ui.toast('Acesso Negado: Adicionar novo cliente na folha exige permissões de Administrador.', 'error');
+        return;
+    }
     const projectName = document.getElementById('confirm-project-active-name')?.textContent?.trim() || '';
     const infoEl = document.getElementById('modal-add-client-project-info');
     if (infoEl) {
@@ -2292,6 +2336,11 @@ function openAddConfirmClientModal() {
 
 async function submitAddConfirmClient(e) {
     e.preventDefault();
+    const role = (api.pb.authStore.model?.role || 'USER').toUpperCase();
+    if (role !== 'ADMIN') {
+        ui.toast('Acesso Negado: Adicionar novo cliente na folha exige permissões de Administrador.', 'error');
+        return;
+    }
     const projectName = document.getElementById('confirm-project-active-name')?.textContent?.trim() || '';
     const name = document.getElementById('input-new-client-name').value.trim();
     const phone = document.getElementById('input-new-client-phone').value.trim();
@@ -2752,6 +2801,9 @@ function prepareConfirmSupportUpload(folderId = null) {
 }
 
 function triggerConfirmSupportUpload(folderId = null) {
+    if (typeof window.requireProjectEditPermission === 'function' && !window.requireProjectEditPermission('carregar documentos de suporte')) {
+        return;
+    }
     prepareConfirmSupportUpload(folderId);
 }
 
@@ -2910,6 +2962,14 @@ async function handleFileUpload(input) {
 }
 
 async function confirmAndDeleteFile(fileId, fileName, parentId) {
+    const role = (api.pb.authStore.model?.role || 'USER').toUpperCase();
+    if (role !== 'ADMIN') {
+        ui.toast('Acesso Negado: Eliminar documentos de suporte exige permissões de Administrador.', 'error');
+        return;
+    }
+    if (typeof window.requireProjectEditPermission === 'function' && !window.requireProjectEditPermission('apagar documentos de suporte')) {
+        return;
+    }
     if (!confirm(`Tem a certeza que deseja apagar o ficheiro "${fileName}"?`)) return;
 
     ui.setLoader(true);
@@ -3028,6 +3088,9 @@ function driveGoHome() {
 }
 
 function onConfirmRow(rowIndex, rowData) {
+    if (typeof window.requireProjectEditPermission === 'function' && !window.requireProjectEditPermission('editar ordens')) {
+        return;
+    }
     if (!rowData) {
         rowData = (api.state.confirm?.data && api.state.confirm.data[rowIndex]) ||
                   window.currentClientRows?.find(r => r.originalIndex === rowIndex)?.originalRow || [];
