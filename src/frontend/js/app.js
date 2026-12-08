@@ -3,7 +3,7 @@
  */
 import { initializeApp } from './init.js';
 import * as api from './api.js';
-import * as ui from './ui.js?v=20261207_23';
+import * as ui from './ui.js?v=20261208_10';
 import * as etaUi from './etaUi.js?v=20261113_01';
 import * as queueUi from './queueUi.js?v=20261207_01';
 import * as projectAssignmentUi from './projectAssignmentUi.js?v=20261207_24';
@@ -1892,6 +1892,7 @@ async function saveConfirmProject() {
         if (data.sheetId) {
             const noteText = dischargeDate ? `DISCHARGE_DATE:${dischargeDate}` : '';
             await api.updateGSheetNote(data.sheetId, "", 0, 0, noteText);
+            api.syncAuditWarehouseDischargeDate(data.sheetId, dischargeDate || '').catch(() => {});
             
             if (state.confirm && state.confirm.sheetId === data.sheetId) {
                 state.confirm.dischargeDate = dischargeDate;

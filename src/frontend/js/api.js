@@ -3336,6 +3336,137 @@ export async function unsubscribeGovernanceEvents() {
     }
 }
 
+// --- AUDITORIA: TABELA EM ARMAZÉM (audit_warehouse_items) ---
+let auditWarehouseUnsubscribe = null;
+
+export function buildAuditClientKey(sheetId, idCode, clientName) {
+    const clean = (v) => String(v || '').trim().toUpperCase().replace(/\s+/g, '_');
+    return `${clean(sheetId)}__${clean(idCode)}__${clean(clientName)}`;
+}
+
+export async function listAuditWarehouseItems() {
+    try {
+        const records = await pb.collection('audit_warehouse_items').getFullList({
+            sort: '-created',
+            expand: 'project,added_by'
+        });
+        if (!state.confirm) state.confirm = {};
+        state.confirm.auditWarehouseItems = records || [];
+        return state.confirm.auditWarehouseItems;
+    } catch (err) {
+        console.warn('[AUDIT-WH-API] Erro ao carregar audit_warehouse_items:', err.message);
+        return state.confirm?.auditWarehouseItems || [];
+    }
+}
+
+export async function createAuditWarehouseItem(payload) {
+    const user = pb.authStore.model;
+    const body = {
+        ...payload,
+        added_by: user?.id || null
+    };
+    const rec = await pb.collection('audit_warehouse_items').create(body);
+    if (!state.confirm) state.confirm = {};
+    const list = Array.isArray(state.confirm.auditWarehouseItems) ? [...state.confirm.auditWarehouseItems] : [];
+    const idx = list.findIndex(x => x.id === rec.id);
+    if (idx !== -1) list[idx] = rec;
+    else list.unshift(rec);
+    state.confirm.auditWarehouseItems = list;
+    return rec;
+}
+
+export async function updateAuditWarehouseItem(id, data) {
+    if (!id) return null;
+    const rec = await pb.collection('audit_warehouse_items').update(id, data);
+    if (!state.confirm) state.confirm = {};
+    const list = Array.isArray(state.confirm.auditWarehouseItems) ? [...state.confirm.auditWarehouseItems] : [];
+    const idx = list.findIndex(x => x.id === rec.id);
+    if (idx !== -1) list[idx] = rec;
+    state.confirm.auditWarehouseItems = list;
+    return rec;
+}
+
+export async function deleteAuditWarehouseItem(id) {
+    if (!id) return false;
+    await pb.collection('audit_warehouse_items').delete(id);
+    if (state.confirm?.auditWarehouseItems) {
+        state.confirm.auditWarehouseItems = state.confirm.auditWarehouseItems.filter(x => x.id !== id);
+    }
+    return true;
+}
+
+export async function syncAuditWarehouseItemFromClient({ sheetId, idCode = '', clientName = '', updates = {} }) {
+    if (!sheetId || !updates || Object.keys(updates).length === 0) return;
+    try {
+        const key = buildAuditClientKey(sheetId, idCode, clientName);
+        let match = null;
+        try {
+            match = await pb.collection('audit_warehouse_items').getFirstListItem(
+                `client_key = "${key.replace(/"/g, '\\"')}"`
+            );
+        } catch (_) {
+            // Fallback por sheet_id + id_code ou client_name
+            const safeSheet = String(sheetId).replace(/"/g, '\\"');
+            const list = await pb.collection('audit_warehouse_items').getFullList({
+                filter: `sheet_id = "${safeSheet}"`
+            });
+            const norm = (v) => String(v || '').trim().toUpperCase();
+            match = (list || []).find(r =>
+                (idCode && norm(r.id_code) === norm(idCode)) ||
+                (clientName && norm(r.client_name) === norm(clientName))
+            ) || null;
+        }
+        if (match) {
+            const cleanUpdates = {};
+            Object.entries(updates).forEach(([k, v]) => {
+                if (v !== undefined) cleanUpdates[k] = v;
+            });
+            if (Object.keys(cleanUpdates).length > 0) {
+                await updateAuditWarehouseItem(match.id, cleanUpdates);
+            }
+        }
+    } catch (err) {
+        console.warn('[AUDIT-WH-SYNC] Aviso ao sincronizar item de auditoria:', err.message);
+    }
+}
+
+export async function syncAuditWarehouseDischargeDate(sheetId, dischargeDate) {
+    if (!sheetId) return;
+    try {
+        const safeSheet = String(sheetId).replace(/"/g, '\\"');
+        const list = await pb.collection('audit_warehouse_items').getFullList({
+            filter: `sheet_id = "${safeSheet}"`
+        });
+        for (const item of (list || [])) {
+            await updateAuditWarehouseItem(item.id, { discharge_date: dischargeDate || '' });
+        }
+    } catch (err) {
+        console.warn('[AUDIT-WH-SYNC] Aviso ao sincronizar data de descarga:', err.message);
+    }
+}
+
+export async function subscribeAuditWarehouseEvents(callback) {
+    await unsubscribeAuditWarehouseEvents();
+    try {
+        auditWarehouseUnsubscribe = await pb.collection('audit_warehouse_items').subscribe('*', function (e) {
+            callback(e);
+        });
+    } catch (err) {
+        console.warn('[AUDIT-WH-SSE] Erro ao subscrever audit_warehouse_items em tempo real:', err.message);
+    }
+}
+
+export async function unsubscribeAuditWarehouseEvents() {
+    if (auditWarehouseUnsubscribe) {
+        try {
+            if (typeof auditWarehouseUnsubscribe === 'function') {
+                await auditWarehouseUnsubscribe();
+            }
+        } catch (_) {}
+        auditWarehouseUnsubscribe = null;
+    }
+}
+
 export async function deleteQuote(id) {
     try {
         await pb.collection('quotes').delete(id);

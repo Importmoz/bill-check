@@ -18,9 +18,12 @@
                         <button onclick="window.setConfirmDashboardTab('verify')" id="tab-confirm-verify" class="h-full px-3 rounded-lg transition-all text-gray-500 hover:text-black cursor-pointer flex items-center">
                             Verify
                         </button>
-                        <button onclick="window.setConfirmDashboardTab('queue')" id="tab-confirm-queue" class="h-full px-3 rounded-lg transition-all text-gray-500 hover:text-black cursor-pointer flex items-center gap-1.5">
+                        <button onclick="window.setConfirmDashboardTab('queue')" id="tab-confirm-queue" class="hidden h-full px-3 rounded-lg transition-all text-gray-500 hover:text-black cursor-pointer flex items-center gap-1.5">
                             <span>🎫 Senhas</span>
                             <span id="badge-confirm-queue-count" class="hidden px-1.5 py-0.2 rounded-full bg-rose-600 text-white text-[8px] font-black leading-tight">0</span>
+                        </button>
+                        <button onclick="window.setConfirmDashboardTab('audit')" id="tab-confirm-audit" class="hidden h-full px-3 rounded-lg transition-all text-gray-500 hover:text-black cursor-pointer flex items-center gap-1">
+                            <span>🔍 Audite</span>
                         </button>
                     </div>
                 </div>
@@ -179,6 +182,158 @@
                 <!-- Paginação ou Contador -->
                 <div class="bg-slate-50 border-t border-slate-100 px-4 py-2.5 flex justify-between items-center text-[9px] font-black uppercase text-slate-500">
                     <span id="verify-clients-count">Total: 0 Clientes</span>
+                </div>
+            </div>
+        </div>
+
+        <!-- Container do Modo Audite (Pesquisa Global em Todos os Projetos Gravados) -->
+        <div id="confirm-audit-container" class="hidden px-4 space-y-4">
+            <!-- Barra de Pesquisa e Filtros de Auditoria -->
+            <div class="bg-slate-50 border border-slate-200/80 p-4 rounded-2xl space-y-3">
+                <div class="flex flex-col lg:flex-row items-stretch lg:items-end gap-3">
+                    <!-- Pesquisa Global Multi-Campo -->
+                    <div class="flex-1 min-w-[260px]">
+                        <label class="block text-[9px] font-black uppercase text-slate-400 mb-1">Pesquisa Global (Código ID, Order Number, Nome, Celular ou Projeto)</label>
+                        <div class="relative">
+                            <input type="text" id="input-audit-search" oninput="window.filterAuditClients(true)" placeholder="EX: 42, HF2-1234, JOÃO, 841234567, 652..." class="w-full h-9 pl-9 pr-3 bg-white border border-slate-200 rounded-xl font-bold text-[10px] uppercase outline-none focus:border-black transition-all shadow-2xs">
+                            <span class="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400">
+                                <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"></circle><line x1="21" y1="21" x2="16.65" y2="16.65"></line></svg>
+                            </span>
+                        </div>
+                    </div>
+
+                    <!-- Filtro por Projeto -->
+                    <div class="w-full lg:w-44">
+                        <label class="block text-[9px] font-black uppercase text-slate-400 mb-1">Projeto</label>
+                        <select id="select-audit-project" onchange="window.filterAuditClients(true)" class="w-full h-9 bg-white border border-slate-200 rounded-xl px-2.5 text-[10px] font-bold uppercase outline-none focus:border-black transition-all cursor-pointer shadow-2xs">
+                            <option value="TODOS">TODOS OS PROJETOS</option>
+                        </select>
+                    </div>
+
+                    <!-- Filtro por Status -->
+                    <div class="w-full lg:w-44">
+                        <label class="block text-[9px] font-black uppercase text-slate-400 mb-1">Status</label>
+                        <select id="select-audit-status" onchange="window.filterAuditClients(true)" class="w-full h-9 bg-white border border-slate-200 rounded-xl px-2.5 text-[10px] font-bold uppercase outline-none focus:border-black transition-all cursor-pointer shadow-2xs">
+                            <option value="TODOS" selected>TODOS OS STATUS</option>
+                            <option value="CONFIRMADO">✅ CONFIRMADO</option>
+                            <option value="PENDENTE">⏳ PENDENTE</option>
+                            <option value="PARCIAL">🟨 PARCIAL</option>
+                            <option value="AGUARDA PAGAMENTO">💸 AGUARDA PAGAMENTO</option>
+                            <option value="RE-VERIFICANDO">🔍 RE-VERIFICANDO</option>
+                            <option value="SEM COMPROVATIVO">❌ SEM COMPROVATIVO</option>
+                            <option value="COMPROVATIVO ERRADO">⚠️ COMPROVATIVO ERRADO</option>
+                        </select>
+                    </div>
+
+                    <!-- Ordenação -->
+                    <div class="w-full lg:w-36">
+                        <label class="block text-[9px] font-black uppercase text-slate-400 mb-1">Ordenar Projeto</label>
+                        <select id="select-audit-sort" onchange="window.filterAuditClients(true)" class="w-full h-9 bg-white border border-slate-200 rounded-xl px-2.5 text-[10px] font-bold uppercase outline-none focus:border-black transition-all cursor-pointer shadow-2xs">
+                            <option value="desc" selected>Z → A (Recentes)</option>
+                            <option value="asc">A → Z (Antigos)</option>
+                        </select>
+                    </div>
+
+                    <!-- Limpar -->
+                    <button type="button" onclick="window.clearAuditFilters()" class="h-9 px-3 bg-white hover:bg-slate-100 border border-slate-200 text-slate-600 rounded-xl font-black text-[10px] uppercase tracking-wider transition-all cursor-pointer shrink-0 active:scale-95" title="Limpar filtros de auditoria">
+                        Limpar
+                    </button>
+
+                    <!-- Registo Manual -->
+                    <button type="button" onclick="window.openManualAuditWarehouseModal()" class="h-9 px-3 bg-indigo-600 hover:bg-indigo-700 text-white rounded-xl font-black text-[10px] uppercase tracking-wider flex items-center gap-1.5 cursor-pointer transition-all shadow-xs active:scale-95 shrink-0 whitespace-nowrap" title="Registar manualmente carga antiga sem projeto no sistema">
+                        <svg xmlns="http://www.w3.org/2000/svg" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><line x1="12" y1="5" x2="12" y2="19"></line><line x1="5" y1="12" x2="19" y2="12"></line></svg>
+                        <span>Manual</span>
+                    </button>
+
+                    <!-- Botão Mostrar / Ocultar Tabela Em Armazém -->
+                    <button type="button" id="btn-toggle-audit-warehouse" onclick="window.toggleAuditWarehouseTable()" class="h-9 px-3.5 bg-slate-900 hover:bg-black text-white rounded-xl font-black text-[10px] uppercase tracking-wider flex items-center gap-1.5 cursor-pointer transition-all shadow-xs active:scale-95 shrink-0 whitespace-nowrap" title="Mostrar ou ocultar a tabela Em Armazém">
+                        <span>📦</span>
+                        <span id="label-toggle-audit-warehouse">Ver Em Armazém</span>
+                        <span id="badge-audit-warehouse-count" class="px-1.5 py-0.5 rounded-full bg-indigo-500 text-white text-[9px] font-black leading-none">0</span>
+                    </button>
+                </div>
+            </div>
+
+            <!-- Tabela de Resultados da Auditoria (Só aparece ao pesquisar ou filtrar) -->
+            <div id="audit-search-results-card" class="hidden bg-white border border-slate-200/80 rounded-2xl shadow-sm overflow-hidden">
+                <div class="overflow-x-auto">
+                    <table class="w-full border-collapse text-left" id="table-audit-clients">
+                        <thead>
+                            <tr class="bg-slate-50 text-[9px] font-black uppercase tracking-widest text-slate-500 border-b border-slate-200 select-none">
+                                <th class="py-2.5 px-3">Projeto</th>
+                                <th class="py-2.5 px-3">Status</th>
+                                <th class="py-2.5 px-3">Código ID</th>
+                                <th class="py-2.5 px-3">Order Number(s)</th>
+                                <th class="py-2.5 px-3">Nome do Cliente</th>
+                                <th class="py-2.5 px-3">Celular</th>
+                                <th class="py-2.5 px-3 text-right">Duty</th>
+                                <th class="py-2.5 px-3 text-right">Pago</th>
+                                <th class="py-2.5 px-3 text-right">Saldo</th>
+                                <th class="py-2.5 px-3 text-right w-20">Ações</th>
+                            </tr>
+                        </thead>
+                        <tbody class="divide-y divide-slate-100 text-[10px]" id="tbody-audit-clients">
+                            <!-- Inserido dinamicamente -->
+                        </tbody>
+                    </table>
+                </div>
+                <div id="audit-clients-empty" class="py-12 text-center hidden">
+                    <p class="text-xs font-bold uppercase tracking-widest text-slate-400">Nenhum registo encontrado para os critérios de auditoria.</p>
+                </div>
+                <div class="bg-slate-50 border-t border-slate-100 px-4 py-2.5 flex flex-wrap justify-between items-center gap-2 text-[9.5px] font-black uppercase text-slate-500" id="audit-clients-summary">
+                    <span>Total: 0 Registos</span>
+                </div>
+            </div>
+
+            <!-- Tabela Em Armazém (Oculta por defeito — abre ao clicar em "Ver Em Armazém") -->
+            <div id="audit-warehouse-card" class="hidden bg-white border-2 border-indigo-200/80 rounded-2xl shadow-sm overflow-hidden">
+                <div class="bg-indigo-50/70 border-b border-indigo-100 px-4 py-2.5 flex flex-wrap items-center justify-between gap-2">
+                    <div class="flex items-center gap-2">
+                        <span class="text-sm">📦</span>
+                        <h3 class="text-xs font-black uppercase tracking-wider text-indigo-950">Em Armazém — Auditoria</h3>
+                        <span class="w-2 h-2 rounded-full bg-emerald-500 animate-pulse" title="Sincronizado em tempo real com PocketBase"></span>
+                    </div>
+                    <div class="flex items-center gap-2">
+                        <div class="relative w-48">
+                            <input type="text" id="input-audit-warehouse-search" oninput="window.renderAuditWarehouseTable()" placeholder="FILTRAR EM ARMAZÉM..." class="w-full h-8 pl-8 pr-3 bg-white border border-indigo-200 rounded-xl font-bold text-[10px] uppercase outline-none focus:border-indigo-500 transition-all">
+                            <span class="absolute left-2.5 top-1/2 -translate-y-1/2 text-indigo-400">
+                                <svg xmlns="http://www.w3.org/2000/svg" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"></circle><line x1="21" y1="21" x2="16.65" y2="16.65"></line></svg>
+                            </span>
+                        </div>
+                        <button type="button" onclick="window.loadAuditWarehouseItems(true)" class="h-8 w-8 bg-white hover:bg-indigo-100 border border-indigo-200 text-indigo-700 rounded-xl flex items-center justify-center cursor-pointer transition-all active:scale-95" title="Atualizar lista Em Armazém">
+                            <svg xmlns="http://www.w3.org/2000/svg" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="23 4 23 10 17 10"></polyline><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"></path></svg>
+                        </button>
+                        <button type="button" onclick="window.toggleAuditWarehouseTable(false)" class="h-8 w-8 bg-white hover:bg-rose-50 border border-indigo-200 hover:border-rose-200 text-slate-500 hover:text-rose-600 rounded-xl flex items-center justify-center cursor-pointer transition-all text-xs font-black" title="Ocultar tabela">
+                            ✕
+                        </button>
+                    </div>
+                </div>
+
+                <div class="w-full">
+                    <table class="w-full border-collapse text-left table-fixed" id="table-audit-warehouse">
+                        <thead>
+                            <tr class="bg-slate-50 text-[8.5px] font-black uppercase tracking-wider text-slate-500 border-b border-slate-200 select-none">
+                                <th class="py-2 px-2.5 w-[15%]">Projeto / ID / Order</th>
+                                <th class="py-2 px-2.5 w-[21%]">Cliente / Celular</th>
+                                <th class="py-2 px-2 w-[14%]">Status</th>
+                                <th class="py-2 px-2 w-[11%]">Descarga</th>
+                                <th class="py-2 px-1 text-center w-[7%]">Qty1</th>
+                                <th class="py-2 px-1 text-center w-[7%]">Qty2</th>
+                                <th class="py-2 px-1 text-center w-[7%]">Miss</th>
+                                <th class="py-2 px-2 text-right w-[11%]">Armazenagem</th>
+                                <th class="py-2 px-2 text-right w-[7%]">Ações</th>
+                            </tr>
+                        </thead>
+                        <tbody class="divide-y divide-slate-100 text-[10px]" id="tbody-audit-warehouse">
+                            <!-- Inserido dinamicamente via PocketBase -->
+                        </tbody>
+                    </table>
+                </div>
+                <div id="audit-warehouse-empty" class="py-10 text-center hidden">
+                    <p class="text-xs font-bold uppercase tracking-widest text-slate-400">Nenhum cliente adicionado em Armazém ainda. Pesquise acima e clique no ícone + ou use Registo Manual.</p>
+                </div>
+                <div class="bg-indigo-50/50 border-t border-indigo-100 px-4 py-2.5 flex flex-wrap justify-between items-center gap-2 text-[9.5px] font-black uppercase text-indigo-900" id="audit-warehouse-summary">
+                    <span>Em Armazém: 0 Clientes</span>
                 </div>
             </div>
         </div>
