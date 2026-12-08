@@ -19377,7 +19377,22 @@ export function toggleAuditWarehouseTable(forceState = null) {
 }
 window.toggleAuditWarehouseTable = toggleAuditWarehouseTable;
 
-export function renderAuditWarehouseTable() {
+export function setAuditWarehousePage(page) {
+    if (!state.confirm) state.confirm = {};
+    state.confirm.auditWarehousePage = Math.max(1, parseInt(page, 10) || 1);
+    renderAuditWarehouseTable(false);
+}
+window.setAuditWarehousePage = setAuditWarehousePage;
+
+export function setAuditWarehousePageSize(size) {
+    if (!state.confirm) state.confirm = {};
+    state.confirm.auditWarehousePageSize = size === 'all' ? 'all' : (parseInt(size, 10) || 10);
+    state.confirm.auditWarehousePage = 1;
+    renderAuditWarehouseTable(false);
+}
+window.setAuditWarehousePageSize = setAuditWarehousePageSize;
+
+export function renderAuditWarehouseTable(resetPage = false) {
     const tbody = document.getElementById('tbody-audit-warehouse');
     const emptyEl = document.getElementById('audit-warehouse-empty');
     const summaryEl = document.getElementById('audit-warehouse-summary');
@@ -19385,6 +19400,14 @@ export function renderAuditWarehouseTable() {
     const allItems = state.confirm?.auditWarehouseItems || [];
     if (badgeEl) badgeEl.textContent = String(allItems.length);
     if (!tbody) return;
+
+    if (!state.confirm) state.confirm = {};
+    if (resetPage || !state.confirm.auditWarehousePage) {
+        state.confirm.auditWarehousePage = 1;
+    }
+    if (!state.confirm.auditWarehousePageSize) {
+        state.confirm.auditWarehousePageSize = 10;
+    }
 
     const searchRaw = (document.getElementById('input-audit-warehouse-search')?.value || '').trim().toLowerCase();
     const items = searchRaw
@@ -19410,6 +19433,16 @@ export function renderAuditWarehouseTable() {
 
     emptyEl?.classList.add('hidden');
 
+    const pageSize = state.confirm.auditWarehousePageSize;
+    const totalPages = pageSize === 'all' ? 1 : Math.max(1, Math.ceil(items.length / pageSize));
+    let currentPage = Math.min(Math.max(1, state.confirm.auditWarehousePage), totalPages);
+    state.confirm.auditWarehousePage = currentPage;
+
+    const startIdx = pageSize === 'all' ? 0 : (currentPage - 1) * pageSize;
+    const pageItems = pageSize === 'all' ? items : items.slice(startIdx, startIdx + pageSize);
+    const startDisplay = startIdx + 1;
+    const endDisplay = startIdx + pageItems.length;
+
     const normalizeAuditStatus = (raw) => {
         const s = String(raw || '').trim().toUpperCase();
         if (s === 'FORA DO ARMAZÉM' || s === 'FORA DO ARMAZEM' || s === 'ENTREGUE') {
@@ -19434,21 +19467,40 @@ export function renderAuditWarehouseTable() {
     const totStorage = items.reduce((s, x) => s + getEffectiveItemStorage(x).value, 0);
 
     if (summaryEl) {
+        const paginationHtml = `
+            <div class="flex items-center gap-2">
+                <select onchange="window.setAuditWarehousePageSize(this.value)" class="h-7 bg-white border border-indigo-200 rounded-lg px-2 text-[9px] font-black uppercase text-indigo-900 outline-none cursor-pointer">
+                    <option value="10" ${pageSize === 10 ? 'selected' : ''}>10 / pág</option>
+                    <option value="25" ${pageSize === 25 ? 'selected' : ''}>25 / pág</option>
+                    <option value="50" ${pageSize === 50 ? 'selected' : ''}>50 / pág</option>
+                    <option value="all" ${pageSize === 'all' ? 'selected' : ''}>Todos</option>
+                </select>
+                ${pageSize !== 'all' ? `
+                <div class="h-7 flex items-center bg-white border border-indigo-200 rounded-lg p-0.5">
+                    <button type="button" onclick="window.setAuditWarehousePage(${currentPage - 1})" ${currentPage <= 1 ? 'disabled' : ''} class="h-6 w-6 flex items-center justify-center rounded text-indigo-800 hover:bg-indigo-50 disabled:opacity-30 disabled:pointer-events-none cursor-pointer font-black text-xs">‹</button>
+                    <span class="px-2 text-[9px] font-black text-indigo-950 select-none">${currentPage} / ${totalPages}</span>
+                    <button type="button" onclick="window.setAuditWarehousePage(${currentPage + 1})" ${currentPage >= totalPages ? 'disabled' : ''} class="h-6 w-6 flex items-center justify-center rounded text-indigo-800 hover:bg-indigo-50 disabled:opacity-30 disabled:pointer-events-none cursor-pointer font-black text-xs">›</button>
+                </div>
+                ` : ''}
+            </div>
+        `;
         summaryEl.innerHTML = `
-            <span>Em Armazém: <strong>${items.length}</strong> Cliente(s)</span>
-            <span class="flex flex-wrap gap-3">
+            <div class="flex flex-wrap items-center gap-3">
+                <span>A mostrar <strong>${startDisplay}–${endDisplay}</strong> de <strong>${items.length}</strong></span>
+                <span class="text-indigo-300">|</span>
                 <span>Qty1: <strong>${totQty1}</strong></span>
                 <span>Qty2: <strong>${totQty2}</strong></span>
                 <span class="${totMissing > 0 ? 'text-rose-700' : 'text-emerald-700'}">Missing: <strong>${totMissing}</strong></span>
                 <span>Armazenagem: <strong>${formatMZN(totStorage)}</strong></span>
-            </span>
+            </div>
+            ${paginationHtml}
         `;
     }
 
     const statusChoices = ['NO ARMAZÉM', 'FORA DO ARMAZÉM'];
     const isAuditAdmin = (pb.authStore.model?.role || 'USER').toUpperCase() === 'ADMIN';
 
-    items.forEach(item => {
+    pageItems.forEach(item => {
         const tr = document.createElement('tr');
         tr.className = 'hover:bg-indigo-50/30 transition-colors';
 
@@ -19734,34 +19786,36 @@ export function openManualAuditWarehouseModal() {
             <div class="px-5 py-4 border-b border-slate-100 bg-indigo-50/70 flex items-center justify-between">
                 <div>
                     <h3 class="text-sm font-black uppercase tracking-tight text-indigo-950">📦 Novo Registo Manual — Em Armazém</h3>
-                    <p class="text-[10px] font-bold text-indigo-700/80 uppercase mt-0.5">Para cargas de projetos antigos que não existem no sistema / GSheet</p>
+                    <p class="text-[10px] font-bold text-indigo-700/80 uppercase mt-0.5">Basta digitar o Código ID e a Quantidade — Projeto, Order(s) e Cliente são preenchidos automaticamente</p>
                 </div>
                 <button type="button" onclick="document.getElementById('modal-manual-audit-warehouse')?.remove()" class="w-8 h-8 rounded-xl bg-white border border-indigo-200 text-indigo-700 hover:text-rose-600 font-bold text-xs cursor-pointer">✕</button>
             </div>
             <form onsubmit="window.submitManualAuditWarehouseForm(event)" class="p-5 space-y-3.5">
                 <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
                     <div>
-                        <label class="block text-[9.5px] font-black uppercase text-slate-500 mb-1">Projeto / Contentor *</label>
-                        <input type="text" id="manual-audit-project" required placeholder="EX: 410 / ANTIGO" class="w-full h-9 px-3 bg-slate-50 border border-slate-200 focus:border-black rounded-xl text-xs font-bold uppercase outline-none">
+                        <label class="block text-[9.5px] font-black uppercase text-indigo-700 mb-1">Código ID *</label>
+                        <input type="text" id="manual-audit-idcode" required placeholder="EX: 42" oninput="window.onManualAuditIdOrQtyChange(true)" class="w-full h-9 px-3 bg-indigo-50/40 border-2 border-indigo-200 focus:border-indigo-600 rounded-xl text-xs font-black uppercase outline-none">
                     </div>
                     <div>
-                        <label class="block text-[9.5px] font-black uppercase text-slate-500 mb-1">Código ID</label>
-                        <input type="text" id="manual-audit-idcode" placeholder="EX: 25" class="w-full h-9 px-3 bg-slate-50 border border-slate-200 focus:border-black rounded-xl text-xs font-bold uppercase outline-none">
+                        <label class="block text-[9.5px] font-black uppercase text-slate-500 mb-1">Projeto (Auto: AUD-ID)</label>
+                        <input type="text" id="manual-audit-project" placeholder="AUTO: AUD-..." oninput="this.dataset.userEdited='true'" class="w-full h-9 px-3 bg-slate-50 border border-slate-200 focus:border-black rounded-xl text-xs font-bold uppercase outline-none">
                     </div>
                     <div>
-                        <label class="block text-[9.5px] font-black uppercase text-slate-500 mb-1">Order Number(s)</label>
-                        <input type="text" id="manual-audit-orders" placeholder="EX: HF2-0912" class="w-full h-9 px-3 bg-slate-50 border border-slate-200 focus:border-black rounded-xl text-xs font-bold uppercase outline-none">
+                        <label class="block text-[9.5px] font-black uppercase text-slate-500 mb-1">Order Number(s) (Auto)</label>
+                        <input type="text" id="manual-audit-orders" placeholder="AUTO: AUD-ID-ANO-001" oninput="this.dataset.userEdited='true'" class="w-full h-9 px-3 bg-slate-50 border border-slate-200 focus:border-black rounded-xl text-[11px] font-mono font-bold uppercase outline-none">
                     </div>
                 </div>
 
+                <div id="manual-audit-lookup-hint" class="hidden rounded-2xl bg-white border border-indigo-200 shadow-sm overflow-hidden"></div>
+
                 <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
                     <div>
-                        <label class="block text-[9.5px] font-black uppercase text-slate-500 mb-1">Nome do Cliente *</label>
-                        <input type="text" id="manual-audit-name" required placeholder="NOME DO CLIENTE" class="w-full h-9 px-3 bg-slate-50 border border-slate-200 focus:border-black rounded-xl text-xs font-bold uppercase outline-none">
+                        <label class="block text-[9.5px] font-black uppercase text-slate-500 mb-1">Nome do Cliente <span class="text-slate-400 font-normal">(opcional)</span></label>
+                        <input type="text" id="manual-audit-name" placeholder="AUTO PELO ID OU CLIENTE #ID" oninput="this.dataset.userEdited='true'" class="w-full h-9 px-3 bg-slate-50 border border-slate-200 focus:border-black rounded-xl text-xs font-bold uppercase outline-none">
                     </div>
                     <div>
                         <label class="block text-[9.5px] font-black uppercase text-slate-500 mb-1">Celular / Contacto</label>
-                        <input type="text" id="manual-audit-phone" placeholder="EX: 84 123 4567" class="w-full h-9 px-3 bg-slate-50 border border-slate-200 focus:border-black rounded-xl text-xs font-bold outline-none">
+                        <input type="text" id="manual-audit-phone" placeholder="AUTO PELO ID..." oninput="this.dataset.userEdited='true'" class="w-full h-9 px-3 bg-slate-50 border border-slate-200 focus:border-black rounded-xl text-xs font-bold outline-none">
                     </div>
                 </div>
 
@@ -19781,16 +19835,16 @@ export function openManualAuditWarehouseModal() {
 
                 <div class="grid grid-cols-2 sm:grid-cols-4 gap-3 pt-1">
                     <div>
-                        <label class="block text-[9.5px] font-black uppercase text-slate-500 mb-1">Qty1 (Folha)</label>
-                        <input type="number" id="manual-audit-qty1" min="0" step="1" value="0" oninput="window.updateManualAuditMissingPreview()" class="w-full h-9 px-3 text-center bg-slate-50 border border-slate-200 focus:border-black rounded-xl text-xs font-black outline-none">
+                        <label class="block text-[9.5px] font-black uppercase text-indigo-700 mb-1">Qty1 (Volumes)</label>
+                        <input type="number" id="manual-audit-qty1" min="0" step="1" value="1" oninput="window.onManualAuditIdOrQtyChange(false)" class="w-full h-9 px-3 text-center bg-indigo-50/40 border-2 border-indigo-200 focus:border-indigo-600 rounded-xl text-xs font-black outline-none">
                     </div>
                     <div>
                         <label class="block text-[9.5px] font-black uppercase text-slate-500 mb-1">Qty2 (Física)</label>
-                        <input type="number" id="manual-audit-qty2" min="0" step="1" value="0" oninput="window.updateManualAuditMissingPreview()" class="w-full h-9 px-3 text-center bg-slate-50 border border-slate-200 focus:border-black rounded-xl text-xs font-black outline-none">
+                        <input type="number" id="manual-audit-qty2" min="0" step="1" value="0" oninput="window.onManualAuditIdOrQtyChange(false)" class="w-full h-9 px-3 text-center bg-slate-50 border border-slate-200 focus:border-black rounded-xl text-xs font-black outline-none">
                     </div>
                     <div>
                         <label class="block text-[9.5px] font-black uppercase text-slate-500 mb-1">Missing</label>
-                        <input type="number" id="manual-audit-missing" value="0" readonly class="w-full h-9 px-3 text-center bg-rose-50 border border-rose-200 rounded-xl text-xs font-black text-rose-700 outline-none">
+                        <input type="number" id="manual-audit-missing" value="1" readonly class="w-full h-9 px-3 text-center bg-rose-50 border border-rose-200 rounded-xl text-xs font-black text-rose-700 outline-none">
                     </div>
                     <div>
                         <label class="block text-[9.5px] font-black uppercase text-slate-500 mb-1">Armazenagem (MT)</label>
@@ -19799,8 +19853,8 @@ export function openManualAuditWarehouseModal() {
                 </div>
 
                 <div>
-                    <label class="block text-[9.5px] font-black uppercase text-slate-500 mb-1">Observações / Descrição da Carga</label>
-                    <input type="text" id="manual-audit-notes" placeholder="Detalhes da carga antiga, localização no armazém..." class="w-full h-9 px-3 bg-slate-50 border border-slate-200 focus:border-black rounded-xl text-xs font-semibold outline-none">
+                    <label class="block text-[9.5px] font-black uppercase text-slate-500 mb-1">Observações / Localização no Armazém</label>
+                    <input type="text" id="manual-audit-notes" placeholder="Ex: Zona B, caixa danificada..." class="w-full h-9 px-3 bg-slate-50 border border-slate-200 focus:border-black rounded-xl text-xs font-semibold outline-none">
                 </div>
 
                 <div class="pt-3 border-t border-slate-100 flex justify-end gap-2">
@@ -19811,15 +19865,175 @@ export function openManualAuditWarehouseModal() {
         </div>
     `;
     document.body.appendChild(modal);
-    setTimeout(() => document.getElementById('manual-audit-project')?.focus(), 50);
+    setTimeout(() => document.getElementById('manual-audit-idcode')?.focus(), 50);
 }
 window.openManualAuditWarehouseModal = openManualAuditWarehouseModal;
 
-export function updateManualAuditMissingPreview() {
+function generateManualAuditOrderNumbers(idCode, qty) {
+    const cleanId = String(idCode || '').trim().toUpperCase().replace(/\s+/g, '');
+    if (!cleanId) return '';
+    const year = new Date().getFullYear();
+    const count = Math.max(1, Math.floor(Number(qty) || 1));
+    if (count > 20) {
+        const first = `AUD-${cleanId}-${year}-001`;
+        const last = `AUD-${cleanId}-${year}-${String(count).padStart(3, '0')}`;
+        return `${first} ... ${last}`;
+    }
+    const list = [];
+    for (let i = 1; i <= count; i++) {
+        list.push(`AUD-${cleanId}-${year}-${String(i).padStart(3, '0')}`);
+    }
+    return list.join(', ');
+}
+
+export function onManualAuditIdOrQtyChange(doLookup = false) {
+    const idCode = (document.getElementById('manual-audit-idcode')?.value || '').trim().toUpperCase();
+    const projEl = document.getElementById('manual-audit-project');
+    const ordEl = document.getElementById('manual-audit-orders');
+    const nameEl = document.getElementById('manual-audit-name');
+    const phoneEl = document.getElementById('manual-audit-phone');
+    const hintEl = document.getElementById('manual-audit-lookup-hint');
+
     const q1 = parseFloat(document.getElementById('manual-audit-qty1')?.value) || 0;
     const q2 = parseFloat(document.getElementById('manual-audit-qty2')?.value) || 0;
     const missEl = document.getElementById('manual-audit-missing');
     if (missEl) missEl.value = String(Math.max(0, q1 - q2));
+
+    const volCount = q1 > 0 ? q1 : (q2 > 0 ? q2 : 1);
+
+    if (projEl && projEl.dataset.userEdited !== 'true') {
+        projEl.value = idCode ? `AUD-${idCode}` : '';
+    }
+    if (ordEl && ordEl.dataset.userEdited !== 'true') {
+        ordEl.value = idCode ? generateManualAuditOrderNumbers(idCode, volCount) : '';
+    }
+
+    if (doLookup) {
+        // Se o utilizador alterou o ID, limpar nome/celular que tenham sido auto-preenchidos antes
+        if (nameEl && nameEl.dataset.userEdited !== 'true') {
+            nameEl.value = '';
+        }
+        if (phoneEl && phoneEl.dataset.userEdited !== 'true') {
+            phoneEl.value = '';
+        }
+
+        if (!idCode) {
+            if (hintEl) {
+                hintEl.classList.add('hidden');
+                hintEl.innerHTML = '';
+            }
+            window._manualAuditSuggestions = [];
+            return;
+        }
+
+        const allClients = state.confirm?.allClients || getAllProjectsClients();
+        const norm = (v) => String(v || '').trim().toUpperCase();
+        const seen = new Set();
+        const matches = [];
+
+        for (const c of (allClients || [])) {
+            const cId = norm(c.idCode);
+            const cName = norm(c.name);
+            if (!cId && !cName) continue;
+            if (!cId.includes(idCode) && !cName.includes(idCode)) continue;
+            const dedupKey = `${cId}__${cName}`;
+            if (seen.has(dedupKey)) continue;
+            seen.add(dedupKey);
+            const score = cId === idCode ? 0 : (cId.startsWith(idCode) ? 1 : (cId.includes(idCode) ? 2 : 3));
+            matches.push({
+                idCode: c.idCode || '',
+                name: c.name || '',
+                phone: c.phone || '',
+                projectName: c.projectName || '',
+                score
+            });
+        }
+
+        matches.sort((a, b) => a.score - b.score || a.idCode.localeCompare(b.idCode, 'pt', { numeric: true }));
+        const topMatches = matches.slice(0, 6);
+        window._manualAuditSuggestions = topMatches;
+
+        // Se houver correspondência exata única no ID, pré-preencher automaticamente mantendo a lista visível para confirmar/trocar
+        const exactMatch = topMatches.find(m => norm(m.idCode) === idCode);
+        if (exactMatch) {
+            if (nameEl && nameEl.dataset.userEdited !== 'true' && exactMatch.name) {
+                nameEl.value = exactMatch.name;
+            }
+            if (phoneEl && phoneEl.dataset.userEdited !== 'true' && exactMatch.phone) {
+                phoneEl.value = exactMatch.phone;
+            }
+        }
+
+        if (hintEl) {
+            if (topMatches.length > 0) {
+                hintEl.innerHTML = `
+                    <div class="px-3 py-1.5 bg-indigo-50/70 border-b border-indigo-100 flex items-center justify-between text-[9px] font-black uppercase text-indigo-800">
+                        <span>✨ Clientes semelhantes encontrados (${topMatches.length}) — clique para preencher</span>
+                        <button type="button" onclick="document.getElementById('manual-audit-lookup-hint')?.classList.add('hidden')" class="text-indigo-400 hover:text-indigo-700 cursor-pointer">✕</button>
+                    </div>
+                    <div class="max-h-36 overflow-y-auto divide-y divide-slate-100">
+                        ${topMatches.map((m, i) => `
+                            <button type="button" onclick="window.selectManualAuditSuggestion(${i})" class="w-full text-left px-3 py-1.5 hover:bg-indigo-50/60 transition-colors flex items-center justify-between gap-2 cursor-pointer text-[10px]">
+                                <div class="min-w-0 truncate">
+                                    <span class="font-black text-indigo-700 mr-1.5">#${m.idCode || '—'}</span>
+                                    <span class="font-bold text-slate-900 uppercase">${m.name || '—'}</span>
+                                    ${m.phone ? `<span class="text-slate-400 ml-1.5">• ${m.phone}</span>` : ''}
+                                </div>
+                                <span class="text-[8.5px] font-black uppercase px-1.5 py-0.5 rounded bg-slate-100 text-slate-500 shrink-0">${m.projectName || 'Sistema'}</span>
+                            </button>
+                        `).join('')}
+                    </div>
+                `;
+                hintEl.classList.remove('hidden');
+            } else {
+                hintEl.classList.add('hidden');
+                hintEl.innerHTML = '';
+            }
+        }
+    }
+}
+window.onManualAuditIdOrQtyChange = onManualAuditIdOrQtyChange;
+
+export function selectManualAuditSuggestion(idx) {
+    const m = (window._manualAuditSuggestions || [])[idx];
+    if (!m) return;
+    const idEl = document.getElementById('manual-audit-idcode');
+    const projEl = document.getElementById('manual-audit-project');
+    const ordEl = document.getElementById('manual-audit-orders');
+    const nameEl = document.getElementById('manual-audit-name');
+    const phoneEl = document.getElementById('manual-audit-phone');
+    const hintEl = document.getElementById('manual-audit-lookup-hint');
+
+    if (idEl && m.idCode) idEl.value = m.idCode;
+    if (nameEl) {
+        nameEl.value = m.name || '';
+        nameEl.dataset.userEdited = 'false';
+    }
+    if (phoneEl) {
+        phoneEl.value = m.phone || '';
+        phoneEl.dataset.userEdited = 'false';
+    }
+
+    const q1 = parseFloat(document.getElementById('manual-audit-qty1')?.value) || 0;
+    const q2 = parseFloat(document.getElementById('manual-audit-qty2')?.value) || 0;
+    const volCount = q1 > 0 ? q1 : (q2 > 0 ? q2 : 1);
+    const cleanId = (m.idCode || '').trim().toUpperCase();
+
+    if (projEl && projEl.dataset.userEdited !== 'true') {
+        projEl.value = cleanId ? `AUD-${cleanId}` : '';
+    }
+    if (ordEl && ordEl.dataset.userEdited !== 'true') {
+        ordEl.value = cleanId ? generateManualAuditOrderNumbers(cleanId, volCount) : '';
+    }
+    if (hintEl) {
+        hintEl.classList.add('hidden');
+        hintEl.innerHTML = '';
+    }
+}
+window.selectManualAuditSuggestion = selectManualAuditSuggestion;
+
+export function updateManualAuditMissingPreview() {
+    onManualAuditIdOrQtyChange(false);
 }
 window.updateManualAuditMissingPreview = updateManualAuditMissingPreview;
 
@@ -19834,28 +20048,33 @@ window.updateManualAuditStoragePreview = updateManualAuditStoragePreview;
 
 export async function submitManualAuditWarehouseForm(e) {
     e.preventDefault();
-    const projectName = (document.getElementById('manual-audit-project')?.value || '').trim().toUpperCase();
     const idCode = (document.getElementById('manual-audit-idcode')?.value || '').trim().toUpperCase();
-    const orderNumbers = (document.getElementById('manual-audit-orders')?.value || '').trim().toUpperCase();
-    const clientName = (document.getElementById('manual-audit-name')?.value || '').trim().toUpperCase();
-    const phone = (document.getElementById('manual-audit-phone')?.value || '').trim();
-    const status = (document.getElementById('manual-audit-status')?.value || 'NO ARMAZÉM').trim().toUpperCase();
-    const dischargeDate = (document.getElementById('manual-audit-discharge')?.value || '').trim();
     const qty1 = Math.max(0, parseFloat(document.getElementById('manual-audit-qty1')?.value) || 0);
     const qty2 = Math.max(0, parseFloat(document.getElementById('manual-audit-qty2')?.value) || 0);
     const missing = Math.max(0, qty1 - qty2);
+    const volCount = qty1 > 0 ? qty1 : (qty2 > 0 ? qty2 : 1);
+
+    const projectNameRaw = (document.getElementById('manual-audit-project')?.value || '').trim().toUpperCase();
+    const projectName = projectNameRaw || (idCode ? `AUD-${idCode}` : 'AUD-MANUAL');
+    const orderNumbersRaw = (document.getElementById('manual-audit-orders')?.value || '').trim().toUpperCase();
+    const orderNumbers = orderNumbersRaw || (idCode ? generateManualAuditOrderNumbers(idCode, volCount) : '');
+    const clientNameRaw = (document.getElementById('manual-audit-name')?.value || '').trim().toUpperCase();
+    const clientName = clientNameRaw || (idCode ? `CLIENTE #${idCode}` : '');
+    const phone = (document.getElementById('manual-audit-phone')?.value || '').trim();
+    const status = (document.getElementById('manual-audit-status')?.value || 'NO ARMAZÉM').trim().toUpperCase();
+    const dischargeDate = (document.getElementById('manual-audit-discharge')?.value || '').trim();
     const storageValue = Math.max(0, parseFloat(document.getElementById('manual-audit-storage')?.value) || 0);
     const notes = (document.getElementById('manual-audit-notes')?.value || '').trim();
 
-    if (!projectName || !clientName) {
-        toast('Projeto e Nome do Cliente são obrigatórios.', 'warning');
+    if (!idCode && !clientName) {
+        toast('Informe pelo menos o Código ID ou Nome do Cliente.', 'warning');
         return;
     }
 
     const btn = document.getElementById('btn-submit-manual-audit');
     setBtnLoading(btn, true, 'A gravar...');
     try {
-        const uniqueKey = `MANUAL__${projectName}__${idCode || Date.now().toString(36)}__${clientName}`.replace(/\s+/g, '_');
+        const uniqueKey = `MANUAL__${projectName}__${idCode || 'NOID'}__${Date.now().toString(36)}`.replace(/\s+/g, '_');
         await createAuditWarehouseItem({
             project: null,
             project_name: projectName,
@@ -19878,8 +20097,8 @@ export async function submitManualAuditWarehouseForm(e) {
             notes
         });
         document.getElementById('modal-manual-audit-warehouse')?.remove();
-        toast(`✅ Registo manual de ${clientName} (${projectName}) gravado em Armazém!`, 'success');
-        renderAuditWarehouseTable();
+        toast(`✅ Registo manual ${projectName} (${clientName}) gravado em Armazém!`, 'success');
+        renderAuditWarehouseTable(true);
     } catch (err) {
         toast('Erro ao gravar registo manual: ' + err.message, 'error');
     } finally {
