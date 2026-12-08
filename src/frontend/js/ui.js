@@ -19446,6 +19446,7 @@ export function renderAuditWarehouseTable() {
     }
 
     const statusChoices = ['NO ARMAZÉM', 'FORA DO ARMAZÉM'];
+    const isAuditAdmin = (pb.authStore.model?.role || 'USER').toUpperCase() === 'ADMIN';
 
     items.forEach(item => {
         const tr = document.createElement('tr');
@@ -19468,9 +19469,14 @@ export function renderAuditWarehouseTable() {
         const safeClient = String(item.id_code || item.client_name || '').replace(/'/g, "\\'");
         const folderId = projRecord?.folderId || '';
         const isManual = !item.sheet_id;
-        const dischargeCellHtml = isManual
-            ? `<input type="date" value="${item.discharge_date || ''}" onchange="window.updateAuditWarehouseField('${item.id}', 'discharge_date', this.value)" class="w-full max-w-[105px] h-7 px-1 bg-white border border-slate-200 rounded-lg text-[9px] font-bold text-slate-700 outline-none focus:border-indigo-500">`
-            : `<span class="font-bold text-slate-600 text-[9.5px] whitespace-nowrap">${dischargeDisplay}</span>`;
+        const normalizedDischargeInput = (() => {
+            const raw = stCalc.effDischarge || '';
+            if (!raw) return '';
+            if (/^\d{4}-\d{2}-\d{2}/.test(raw)) return raw.slice(0, 10);
+            const parsed = parseWarehouseDate(raw);
+            return parsed ? formatLocalYMD(parsed) : '';
+        })();
+        const dischargeCellHtml = `<input type="date" value="${normalizedDischargeInput}" onchange="window.updateAuditWarehouseField('${item.id}', 'discharge_date', this.value)" class="w-full max-w-[105px] h-7 px-1 bg-white border border-slate-200 rounded-lg text-[9px] font-bold text-slate-700 outline-none focus:border-indigo-500" title="Definir ou alterar Data de Descarga (recalcula armazenagem 500 MT/dia)">`;
 
         tr.innerHTML = `
             <td class="py-2 px-2.5 align-middle">
@@ -19514,9 +19520,11 @@ export function renderAuditWarehouseTable() {
                         <svg xmlns="http://www.w3.org/2000/svg" width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"></path><polyline points="15 3 21 3 21 9"></polyline><line x1="10" y1="14" x2="21" y2="3"></line></svg>
                     </button>
                     ` : ''}
-                    <button type="button" onclick="window.removeAuditWarehouseItem('${item.id}')" class="w-6 h-6 bg-white hover:bg-rose-50 text-slate-400 hover:text-rose-600 border border-slate-200 hover:border-rose-200 rounded-md inline-flex items-center justify-center cursor-pointer transition-all text-[10px]" title="Remover da tabela Em Armazém">
+                    ${isAuditAdmin ? `
+                    <button type="button" onclick="window.removeAuditWarehouseItem('${item.id}')" class="w-6 h-6 bg-white hover:bg-rose-50 text-slate-400 hover:text-rose-600 border border-slate-200 hover:border-rose-200 rounded-md inline-flex items-center justify-center cursor-pointer transition-all text-[10px]" title="Remover da tabela Em Armazém (Apenas ADMIN)">
                         ✕
                     </button>
+                    ` : ''}
                 </div>
             </td>
         `;
@@ -19557,6 +19565,11 @@ export async function updateAuditWarehouseField(id, field, rawValue) {
 window.updateAuditWarehouseField = updateAuditWarehouseField;
 
 export async function removeAuditWarehouseItem(id) {
+    const role = (pb.authStore.model?.role || 'USER').toUpperCase();
+    if (role !== 'ADMIN') {
+        toast('Acesso Negado: Apenas Administradores podem remover registos da tabela Em Armazém.', 'error');
+        return;
+    }
     if (!confirm('Remover este cliente da tabela Em Armazém (Auditoria)?')) return;
     try {
         await deleteAuditWarehouseItem(id);
@@ -19568,6 +19581,144 @@ export async function removeAuditWarehouseItem(id) {
     }
 }
 window.removeAuditWarehouseItem = removeAuditWarehouseItem;
+
+export function exportAuditWarehousePDF() {
+    const jsPDFCtor = window.jspdf?.jsPDF;
+    if (!jsPDFCtor) {
+        toast('Biblioteca PDF (jsPDF) não carregada. Recarregue a página.', 'error');
+        return;
+    }
+
+    const searchRaw = (document.getElementById('input-audit-warehouse-search')?.value || '').trim().toLowerCase();
+    const allItems = state.confirm?.auditWarehouseItems || [];
+    const items = searchRaw
+        ? allItems.filter(it =>
+            String(it.project_name || '').toLowerCase().includes(searchRaw) ||
+            String(it.id_code || '').toLowerCase().includes(searchRaw) ||
+            String(it.order_numbers || '').toLowerCase().includes(searchRaw) ||
+            String(it.client_name || '').toLowerCase().includes(searchRaw) ||
+            String(it.phone || '').toLowerCase().includes(searchRaw) ||
+            String(it.status || '').toLowerCase().includes(searchRaw)
+        )
+        : allItems;
+
+    if (items.length === 0) {
+        toast('Não existem registos na tabela Em Armazém para exportar.', 'warning');
+        return;
+    }
+
+    const sanitize = (str) => String(str ?? '')
+        .normalize('NFD')
+        .replace(/[\u0300-\u036f]/g, '')
+        .replace(/[^\x20-\x7E]/g, ' ')
+        .replace(/\s+/g, ' ')
+        .trim();
+
+    const normalizeStatus = (raw) => {
+        const s = String(raw || '').trim().toUpperCase();
+        if (s === 'FORA DO ARMAZÉM' || s === 'FORA DO ARMAZEM' || s === 'ENTREGUE') return 'FORA DO ARMAZEM';
+        return 'NO ARMAZEM';
+    };
+
+    const doc = new jsPDFCtor({ orientation: 'landscape', unit: 'mm', format: 'a4' });
+    const now = new Date();
+    const dateStr = now.toLocaleDateString('pt-PT');
+    const timeStr = now.toLocaleTimeString('pt-PT', { hour: '2-digit', minute: '2-digit' });
+
+    let totQty1 = 0;
+    let totQty2 = 0;
+    let totMissing = 0;
+    let totStorage = 0;
+
+    const bodyRows = items.map((item, idx) => {
+        const projRec = (state.confirm?.projects || []).find(p => p.id === item.project || p.sheetId === item.sheet_id);
+        const effDischarge = item.discharge_date || projRec?.dischargeDate || projRec?.discharge_date || '';
+        const calc = computeAuditStorage500PerDay(effDischarge);
+        const curSt = normalizeStatus(item.status);
+        const stored = Number(item.storage_value) || 0;
+        const storageVal = (calc.days > 0 && curSt !== 'FORA DO ARMAZEM' && stored === 0) ? calc.cost : (stored > 0 ? stored : calc.cost);
+
+        const q1 = Number(item.qty1) || 0;
+        const q2 = Number(item.qty2) || 0;
+        const miss = Number(item.missing ?? Math.max(0, q1 - q2)) || 0;
+
+        totQty1 += q1;
+        totQty2 += q2;
+        totMissing += miss;
+        totStorage += storageVal;
+
+        const dischargeTxt = effDischarge ? formatDateDisplay(effDischarge) : '-';
+
+        return [
+            String(idx + 1),
+            sanitize(item.project_name || '-'),
+            sanitize(item.id_code || '-'),
+            sanitize(item.order_numbers || '-'),
+            sanitize(item.client_name || '-'),
+            sanitize(item.phone || '-'),
+            curSt,
+            sanitize(dischargeTxt),
+            String(q1),
+            String(q2),
+            String(miss),
+            sanitize(formatMZN(storageVal))
+        ];
+    });
+
+    // Cabeçalho
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(13);
+    doc.setTextColor(15, 23, 42);
+    doc.text('AUDITORIA - CARGAS EM ARMAZEM', 14, 14);
+
+    doc.setFont('helvetica', 'normal');
+    doc.setFontSize(8.5);
+    doc.setTextColor(100, 116, 139);
+    doc.text(
+        sanitize(`Emissao: ${dateStr} ${timeStr}  |  Clientes: ${items.length}  |  Qty1: ${totQty1}  |  Qty2: ${totQty2}  |  Missing: ${totMissing}  |  Armazenagem Total: ${formatMZN(totStorage)}`),
+        14,
+        19.5
+    );
+
+    doc.autoTable({
+        startY: 23,
+        margin: { left: 10, right: 10, bottom: 12 },
+        tableWidth: 277,
+        head: [['#', 'Projeto', 'ID', 'Order(s)', 'Cliente', 'Celular', 'Status', 'Descarga', 'Qty1', 'Qty2', 'Miss', 'Armazenagem']],
+        body: [
+            ...bodyRows,
+            [
+                { content: 'TOTAIS', colSpan: 8, styles: { halign: 'right', fontStyle: 'bold', fillColor: [238, 242, 255], textColor: [30, 27, 75] } },
+                { content: String(totQty1), styles: { halign: 'center', fontStyle: 'bold', fillColor: [238, 242, 255], textColor: [30, 27, 75] } },
+                { content: String(totQty2), styles: { halign: 'center', fontStyle: 'bold', fillColor: [238, 242, 255], textColor: [30, 27, 75] } },
+                { content: String(totMissing), styles: { halign: 'center', fontStyle: 'bold', fillColor: [238, 242, 255], textColor: totMissing > 0 ? [185, 28, 28] : [21, 128, 61] } },
+                { content: sanitize(formatMZN(totStorage)), styles: { halign: 'right', fontStyle: 'bold', fillColor: [238, 242, 255], textColor: [30, 27, 75] } }
+            ]
+        ],
+        theme: 'grid',
+        styles: { font: 'helvetica', fontSize: 7.5, cellPadding: 2, textColor: [30, 41, 59], lineColor: [226, 232, 240], lineWidth: 0.2, valign: 'middle' },
+        headStyles: { fillColor: [15, 23, 42], textColor: [255, 255, 255], fontStyle: 'bold', fontSize: 7.5, halign: 'center' },
+        columnStyles: {
+            0: { halign: 'center', cellWidth: 8 },
+            1: { halign: 'center', fontStyle: 'bold', cellWidth: 18 },
+            2: { halign: 'center', fontStyle: 'bold', cellWidth: 24, overflow: 'ellipsize' },
+            3: { cellWidth: 32 },
+            4: { fontStyle: 'bold', cellWidth: 52 },
+            5: { halign: 'center', cellWidth: 26 },
+            6: { halign: 'center', cellWidth: 28 },
+            7: { halign: 'center', cellWidth: 22 },
+            8: { halign: 'center', cellWidth: 12 },
+            9: { halign: 'center', cellWidth: 12 },
+            10: { halign: 'center', cellWidth: 12 },
+            11: { halign: 'right', fontStyle: 'bold', cellWidth: 31 }
+        }
+    });
+
+    const ymd = formatLocalYMD(now);
+    doc.save(`Auditoria_Em_Armazem_${ymd}.pdf`);
+    toast('📄 PDF da tabela de Auditoria exportado com sucesso!', 'success');
+}
+window.exportAuditWarehousePDF = exportAuditWarehousePDF;
 
 export function openManualAuditWarehouseModal() {
     const existing = document.getElementById('modal-manual-audit-warehouse');
