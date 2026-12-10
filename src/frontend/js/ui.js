@@ -2,7 +2,7 @@
  * Módulo de Interface e UI para Bill Check
  */
 import { formatMZN, formatDateDisplay } from './utils.js';
-import { state, pb, emitConfirmEvent, subscribeConfirmEvents, unsubscribeConfirmEvents, unsubscribeBankEvents, getSettingsUsers, uploadBankStatement, saveBankIncome, listBankIncomes, searchPayments, markPaymentReconciled, unallocatePayment, logConfirmAudit, getClientAuditLogs, readGSheet, updateGSheet, updateGSheetBatch, updateGSheetNote, insertGSheetColumn, syncPendingChangesToGSheet, debouncedSyncToPocketBase, getPaymentsByAllocatedTo, getPaymentsByAllocatedPrefix, getPaymentsByMasterRef, listGDriveFiles, saveQuote, deleteQuote, listQuotes, searchPauta, saveQuoteClient, getQuoteClient, getAllClients, getConfirmClientProfile, saveConfirmClientProfile, buildSearchFilter, buildAuditClientKey, listAuditWarehouseItems, createAuditWarehouseItem, updateAuditWarehouseItem, deleteAuditWarehouseItem, syncAuditWarehouseItemFromClient, syncAuditWarehouseDischargeDate, subscribeAuditWarehouseEvents } from './api.js';
+import { state, pb, emitConfirmEvent, subscribeConfirmEvents, unsubscribeConfirmEvents, unsubscribeBankEvents, getSettingsUsers, uploadBankStatement, saveBankIncome, listBankIncomes, searchPayments, markPaymentReconciled, unallocatePayment, logConfirmAudit, getClientAuditLogs, readGSheet, updateGSheet, updateGSheetBatch, updateGSheetNote, insertGSheetColumn, syncPendingChangesToGSheet, debouncedSyncToPocketBase, getPaymentsByAllocatedTo, getPaymentsByAllocatedPrefix, getPaymentsByMasterRef, listGDriveFiles, saveQuote, deleteQuote, listQuotes, searchPauta, saveQuoteClient, getQuoteClient, getAllClients, getConfirmClientProfile, saveConfirmClientProfile, buildSearchFilter, buildAuditClientKey, listAuditWarehouseItems, createAuditWarehouseItem, updateAuditWarehouseItem, deleteAuditWarehouseItem, syncAuditWarehouseItemFromClient, syncAuditWarehouseDischargeDate, subscribeAuditWarehouseEvents, listAuditSystemWarehouseItems, createAuditSystemWarehouseItem, updateAuditSystemWarehouseItem, deleteAuditSystemWarehouseItem, subscribeAuditSystemWarehouseEvents } from './api.js';
 import { cleanHeaderString, findWarehouseCol, formatLocalYMD, parseWarehouseDate, hasValidDischargeDate, formatFeeSheetStatus, parseStorageInfo, calculateClientStorage, parseDespachoCopyInfo, calculateClientDespachoCopy } from './warehouseStorage.js?v=20261112_01';
 
 const DESPACHO_DEFAULT_PRICE_KEY = 'despacho_copy_default_price';
@@ -7303,8 +7303,9 @@ export function renderConfirmProjects(projects, isSearch = false) {
     const intervalBar = document.getElementById('confirm-interval-bar');
     if (!container) return;
 
-    // Se estiver no separador 'verify' ou 'queue', assegurar que o container normal e a lista ficam estritamente ocultos
-    if (state.confirm?.dashboardTab === 'verify' || state.confirm?.dashboardTab === 'queue') {
+    // Se não estiver no separador 'normal' (ex: verify, queue, audit), manter o container normal estritamente oculto
+    const activeTab = state.confirm?.dashboardTab || 'normal';
+    if (activeTab !== 'normal') {
         if (normalContainer) normalContainer.classList.add('hidden');
         container.classList.add('hidden');
         if (intervalBar) intervalBar.classList.add('hidden');
@@ -18441,6 +18442,9 @@ export function getAllProjectsClients() {
         const dutyIdx = findCol(['AMOUNT DUTY', 'DUTY', 'TOTAL DUTY', 'VALOR DUTY']);
         const dutyPrepaidIdx = findCol(['DUTY PREPAID', 'PREPAID']);
         const balanceIdx = findCol(['BALANCE', 'BALANCO', 'SALDO']);
+        const freightAmountIdx = findCol(['AMOUNT FREIGHT', 'FREIGHT AMOUNT', 'TOTAL FREIGHT', 'FRETE', 'FREIGHT']);
+        const freightPaidIdx = findCol(['PAID FREIGHT', 'FREIGHT PAID', 'FRETE PAGO']);
+        const freightBalanceIdx = findCol(['BALANCE FREIGHT', 'FREIGHT BALANCE', 'SALDO FRETE']);
         const bankDutyIdx = findCol(['BANK IN DUTY', 'BANK DUTY', 'BANK', 'BANCO']);
         const phoneIdx = findCol(['PHONE NUMBER', 'TELEFONE', 'PHONE', 'CONTACTO', 'CONTACT', 'CELULAR']);
         const orderNumIdx = findCol(['HF2', 'ORDER NUMBER', 'ORDER NUM', 'ORDER', 'REF', 'REFERENCIA', 'Nº HF2', 'Nº ORDEM', 'ORDEM']);
@@ -18516,6 +18520,9 @@ export function getAllProjectsClients() {
                     duty: 0,
                     paid: 0,
                     balance: 0,
+                    freightAmount: 0,
+                    freightPaid: 0,
+                    freightBalance: 0,
                     packages: 0,
                     cbm: 0,
                     dischargedQty: 0,
@@ -18582,6 +18589,16 @@ export function getAllProjectsClients() {
             client.duty += dutyVal;
             client.paid += (paidVal + prepaidVal);
             client.balance += balanceVal;
+
+            if (freightAmountIdx !== -1) {
+                client.freightAmount += (parseFloat(String(row[freightAmountIdx] || '0').replace(/[^0-9.-]+/g, '')) || 0);
+            }
+            if (freightPaidIdx !== -1) {
+                client.freightPaid += (parseFloat(String(row[freightPaidIdx] || '0').replace(/[^0-9.-]+/g, '')) || 0);
+            }
+            if (freightBalanceIdx !== -1) {
+                client.freightBalance += (parseFloat(String(row[freightBalanceIdx] || '0').replace(/[^0-9.-]+/g, '')) || 0);
+            }
             
             client.rows.push(row);
         }
@@ -19051,32 +19068,42 @@ window.incrementVerifyLimit = function() {
  */
 export async function renderAuditClients() {
     if (!state.confirm) state.confirm = {};
-    // Forçar atualização da cache para garantir Order Numbers, Data de Descarga e totais sempre disponíveis
-    state.confirm.allClientsCache = null;
-    const allClients = getAllProjectsClients();
-    state.confirm.allClients = allClients;
+    setLoader(true, 'A carregar dados de auditoria...');
+    try {
+        // Forçar atualização da cache para garantir Order Numbers, Data de Descarga e totais sempre disponíveis
+        state.confirm.allClientsCache = null;
+        const allClients = getAllProjectsClients();
+        state.confirm.allClients = allClients;
 
-    const projSelect = document.getElementById('select-audit-project');
-    if (projSelect) {
-        const prev = projSelect.value || 'TODOS';
-        const projects = [...(state.confirm.projects || [])].sort((a, b) =>
-            String(b.name || '').localeCompare(String(a.name || ''), 'pt', { numeric: true, sensitivity: 'base' })
-        );
-        projSelect.innerHTML = '<option value="TODOS">TODOS OS PROJETOS</option>' +
-            projects.map(p => `<option value="${p.id}">${String(p.name || '').toUpperCase()}</option>`).join('');
-        if (Array.from(projSelect.options).some(o => o.value === prev)) {
-            projSelect.value = prev;
+        const projSelect = document.getElementById('select-audit-project');
+        if (projSelect) {
+            const prev = projSelect.value || 'TODOS';
+            const projects = [...(state.confirm.projects || [])].sort((a, b) =>
+                String(b.name || '').localeCompare(String(a.name || ''), 'pt', { numeric: true, sensitivity: 'base' })
+            );
+            projSelect.innerHTML = '<option value="TODOS">TODOS</option>' +
+                projects.map(p => `<option value="${p.id}">${String(p.name || '').toUpperCase()}</option>`).join('');
+            if (Array.from(projSelect.options).some(o => o.value === prev)) {
+                projSelect.value = prev;
+            }
         }
-    }
 
-    await loadAuditWarehouseItems(false);
-    initAuditWarehouseRealtime();
-    filterAuditClients(true);
-    setTimeout(() => document.getElementById('input-audit-search')?.focus(), 50);
+        await Promise.all([
+            loadAuditWarehouseItems(false),
+            loadAuditSystemWarehouseItems(false)
+        ]);
+        initAuditWarehouseRealtime();
+        initAuditSystemWarehouseRealtime();
+        filterAuditClients(true);
+        setTimeout(() => document.getElementById('input-audit-search')?.focus(), 50);
+    } finally {
+        setLoader(false);
+    }
 }
 window.renderAuditClients = renderAuditClients;
 
 let auditWarehouseRealtimeStarted = false;
+let auditSystemWarehouseRealtimeStarted = false;
 
 export async function initAuditWarehouseRealtime() {
     if (auditWarehouseRealtimeStarted) return;
@@ -19093,7 +19120,8 @@ export async function initAuditWarehouseRealtime() {
             else list.unshift(e.record);
             state.confirm.auditWarehouseItems = list;
         }
-        renderAuditWarehouseTable();
+        renderAuditWarehouseTable(false);
+        renderAuditSystemWarehouseTable(false);
         const auditTab = document.getElementById('confirm-audit-container');
         if (auditTab && !auditTab.classList.contains('hidden')) {
             filterAuditClients(false);
@@ -19101,14 +19129,55 @@ export async function initAuditWarehouseRealtime() {
     });
 }
 
+export async function initAuditSystemWarehouseRealtime() {
+    if (auditSystemWarehouseRealtimeStarted) return;
+    auditSystemWarehouseRealtimeStarted = true;
+    await subscribeAuditSystemWarehouseEvents((e) => {
+        if (!e || !e.record) return;
+        if (!state.confirm) state.confirm = {};
+        const list = Array.isArray(state.confirm.auditSystemWarehouseItems) ? [...state.confirm.auditSystemWarehouseItems] : [];
+        if (e.action === 'delete') {
+            state.confirm.auditSystemWarehouseItems = list.filter(x => x.id !== e.record.id);
+        } else {
+            const idx = list.findIndex(x => x.id === e.record.id);
+            if (idx !== -1) list[idx] = e.record;
+            else list.unshift(e.record);
+            state.confirm.auditSystemWarehouseItems = list;
+        }
+        renderAuditSystemWarehouseTable(false);
+        renderAuditWarehouseTable(false);
+    });
+}
+
 export async function loadAuditWarehouseItems(showFeedback = false) {
-    await listAuditWarehouseItems();
-    renderAuditWarehouseTable();
-    if (showFeedback) {
-        toast('Tabela Em Armazém atualizada!', 'success');
+    if (showFeedback) setLoader(true, 'A atualizar Armazém Físico...');
+    try {
+        await listAuditWarehouseItems();
+        renderAuditWarehouseTable(false);
+        renderAuditSystemWarehouseTable(false);
+        if (showFeedback) {
+            toast('Tabela Armazém Físico atualizada!', 'success');
+        }
+    } finally {
+        if (showFeedback) setLoader(false);
     }
 }
 window.loadAuditWarehouseItems = loadAuditWarehouseItems;
+
+export async function loadAuditSystemWarehouseItems(showFeedback = false) {
+    if (showFeedback) setLoader(true, 'A atualizar Listas Importadas...');
+    try {
+        await listAuditSystemWarehouseItems();
+        renderAuditSystemWarehouseTable(false);
+        renderAuditWarehouseTable(false);
+        if (showFeedback) {
+            toast('Listas Importadas (Sistema) atualizadas!', 'success');
+        }
+    } finally {
+        if (showFeedback) setLoader(false);
+    }
+}
+window.loadAuditSystemWarehouseItems = loadAuditSystemWarehouseItems;
 
 export function clearAuditFilters() {
     const searchEl = document.getElementById('input-audit-search');
@@ -19306,6 +19375,62 @@ function computeAuditStorage500PerDay(dischargeDateStr) {
     return { days, cost: days * 500 };
 }
 
+function getAuditItemDutyAndFreight(item) {
+    const allClients = state.confirm?.allClients || getAllProjectsClients();
+    const norm = (v) => String(v || '').trim().toUpperCase();
+    const matched = item.sheet_id
+        ? (allClients || []).find(c =>
+            c.sheetId === item.sheet_id && (
+                (item.id_code && norm(c.idCode) === norm(item.id_code)) ||
+                (item.client_name && norm(c.name) === norm(item.client_name))
+            )
+        )
+        : null;
+
+    // DUTY
+    let dutyUnpaid = 0;
+    let dutyPaid = true;
+    let dutyIsManualEmpty = !item.sheet_id && !(Number(item.duty_amount) > 0) && !(Number(item.balance_amount) > 0);
+
+    if (matched) {
+        const allConfirmed = (matched.uniqueStatuses || []).length > 0 &&
+            (matched.uniqueStatuses || []).every(s => getCanonicalStatus(s) === 'CONFIRMADO');
+        const bal = Number(matched.balance) || 0;
+        const diff = Math.max(0, (Number(matched.duty) || 0) - (Number(matched.paid) || 0));
+        const pending = bal > 1 ? bal : (allConfirmed ? 0 : diff);
+        dutyUnpaid = pending > 1 ? pending : 0;
+        dutyPaid = dutyUnpaid <= 1;
+    } else if (!dutyIsManualEmpty) {
+        const bal = Number(item.balance_amount) || 0;
+        dutyUnpaid = bal > 1 ? bal : 0;
+        dutyPaid = dutyUnpaid <= 1;
+    }
+
+    // FRETE
+    let freightUnpaid = 0;
+    let freightPaid = true;
+    let freightIsManualEmpty = !item.sheet_id;
+
+    if (matched) {
+        const fAmt = Number(matched.freightAmount) || 0;
+        const fPaid = Number(matched.freightPaid) || 0;
+        const fBal = Number(matched.freightBalance) || 0;
+        const pending = fBal > 1 ? fBal : Math.max(0, fAmt - fPaid);
+        freightUnpaid = pending > 1 ? pending : 0;
+        freightPaid = freightUnpaid <= 1;
+        freightIsManualEmpty = false;
+    }
+
+    return {
+        dutyPaid,
+        dutyUnpaid,
+        dutyLabel: dutyIsManualEmpty ? '—' : (dutyPaid ? 'PAID' : formatMZN(dutyUnpaid)),
+        freightPaid,
+        freightUnpaid,
+        freightLabel: freightIsManualEmpty ? '—' : (freightPaid ? 'PAID' : formatMZN(freightUnpaid))
+    };
+}
+
 export async function addClientToAuditWarehouse(visibleIdx) {
     const c = (state.confirm?._lastAuditVisible || [])[visibleIdx];
     if (!c) return;
@@ -19369,10 +19494,10 @@ export function toggleAuditWarehouseTable(forceState = null) {
     const shouldShow = forceState !== null ? Boolean(forceState) : card.classList.contains('hidden');
     card.classList.toggle('hidden', !shouldShow);
     if (labelEl) {
-        labelEl.textContent = shouldShow ? 'Ocultar Armazém' : 'Ver Em Armazém';
+        labelEl.textContent = shouldShow ? 'Ocultar Físico' : 'Físico';
     }
     if (shouldShow) {
-        renderAuditWarehouseTable();
+        renderAuditWarehouseTable(false);
     }
 }
 window.toggleAuditWarehouseTable = toggleAuditWarehouseTable;
@@ -19465,6 +19590,8 @@ export function renderAuditWarehouseTable(resetPage = false) {
     const totQty2 = items.reduce((s, x) => s + (Number(x.qty2) || 0), 0);
     const totMissing = items.reduce((s, x) => s + (Number(x.missing) || 0), 0);
     const totStorage = items.reduce((s, x) => s + getEffectiveItemStorage(x).value, 0);
+    const totUnpaidDuty = items.reduce((s, x) => s + getAuditItemDutyAndFreight(x).dutyUnpaid, 0);
+    const totUnpaidFreight = items.reduce((s, x) => s + getAuditItemDutyAndFreight(x).freightUnpaid, 0);
 
     if (summaryEl) {
         const paginationHtml = `
@@ -19485,13 +19612,14 @@ export function renderAuditWarehouseTable(resetPage = false) {
             </div>
         `;
         summaryEl.innerHTML = `
-            <div class="flex flex-wrap items-center gap-3">
-                <span>A mostrar <strong>${startDisplay}–${endDisplay}</strong> de <strong>${items.length}</strong></span>
+            <div class="flex flex-wrap items-center gap-2.5">
+                <span><strong>${startDisplay}–${endDisplay}</strong> de <strong>${items.length}</strong></span>
                 <span class="text-indigo-300">|</span>
-                <span>Qty1: <strong>${totQty1}</strong></span>
-                <span>Qty2: <strong>${totQty2}</strong></span>
-                <span class="${totMissing > 0 ? 'text-rose-700' : 'text-emerald-700'}">Missing: <strong>${totMissing}</strong></span>
-                <span>Armazenagem: <strong>${formatMZN(totStorage)}</strong></span>
+                <span>Q1: <strong>${totQty1}</strong> • Q2: <strong>${totQty2}</strong> • <span class="${totMissing > 0 ? 'text-rose-700' : 'text-emerald-700'}">Miss: <strong>${totMissing}</strong></span></span>
+                <span class="text-indigo-300">|</span>
+                <span class="${totUnpaidDuty > 0 ? 'text-rose-700' : 'text-emerald-700'}">Duty Pendente: <strong>${formatMZN(totUnpaidDuty)}</strong></span>
+                <span class="${totUnpaidFreight > 0 ? 'text-rose-700' : 'text-emerald-700'}">Frete Pendente: <strong>${formatMZN(totUnpaidFreight)}</strong></span>
+                <span>Armaz.: <strong>${formatMZN(totStorage)}</strong></span>
             </div>
             ${paginationHtml}
         `;
@@ -19499,6 +19627,8 @@ export function renderAuditWarehouseTable(resetPage = false) {
 
     const statusChoices = ['NO ARMAZÉM', 'FORA DO ARMAZÉM'];
     const isAuditAdmin = (pb.authStore.model?.role || 'USER').toUpperCase() === 'ADMIN';
+    const systemItems = state.confirm?.auditSystemWarehouseItems || [];
+    const systemKeys = new Set(systemItems.map(x => x.client_key));
 
     pageItems.forEach(item => {
         const tr = document.createElement('tr');
@@ -19521,6 +19651,12 @@ export function renderAuditWarehouseTable(resetPage = false) {
         const safeClient = String(item.id_code || item.client_name || '').replace(/'/g, "\\'");
         const folderId = projRecord?.folderId || '';
         const isManual = !item.sheet_id;
+        const inSystemList = systemItems.length > 0 && systemKeys.has(item.client_key);
+        const crossBadgeHtml = systemItems.length > 0
+            ? (inSystemList
+                ? '<span class="px-1 py-0.2 rounded bg-emerald-100 text-emerald-800 border border-emerald-200 text-[7px] font-black uppercase" title="Conferido com a lista importada do sistema">✓ SIS</span>'
+                : '<span class="px-1 py-0.2 rounded bg-amber-100 text-amber-800 border border-amber-200 text-[7px] font-black uppercase" title="Só encontrado no Armazém Físico (não consta nas listas importadas)">? SÓ FÍS</span>')
+            : '';
         const normalizedDischargeInput = (() => {
             const raw = stCalc.effDischarge || '';
             if (!raw) return '';
@@ -19530,42 +19666,57 @@ export function renderAuditWarehouseTable(resetPage = false) {
         })();
         const dischargeCellHtml = `<input type="date" value="${normalizedDischargeInput}" onchange="window.updateAuditWarehouseField('${item.id}', 'discharge_date', this.value)" class="w-full max-w-[105px] h-7 px-1 bg-white border border-slate-200 rounded-lg text-[9px] font-bold text-slate-700 outline-none focus:border-indigo-500" title="Definir ou alterar Data de Descarga (recalcula armazenagem 500 MT/dia)">`;
 
+        const df = getAuditItemDutyAndFreight(item);
+        const dutyCellHtml = df.dutyLabel === 'PAID'
+            ? `<span class="inline-flex items-center px-1.5 py-0.5 rounded bg-emerald-100 text-emerald-800 border border-emerald-200 text-[8.5px] font-black uppercase">PAID</span>`
+            : (df.dutyLabel === '—'
+                ? `<span class="text-slate-400 font-bold">—</span>`
+                : `<span class="font-black text-rose-700 text-[9.5px] whitespace-nowrap">${df.dutyLabel}</span>`);
+        const freightCellHtml = df.freightLabel === 'PAID'
+            ? `<span class="inline-flex items-center px-1.5 py-0.5 rounded bg-emerald-100 text-emerald-800 border border-emerald-200 text-[8.5px] font-black uppercase">PAID</span>`
+            : (df.freightLabel === '—'
+                ? `<span class="text-slate-400 font-bold">—</span>`
+                : `<span class="font-black text-rose-700 text-[9.5px] whitespace-nowrap">${df.freightLabel}</span>`);
+
         tr.innerHTML = `
-            <td class="py-2 px-2.5 align-middle">
+            <td class="py-2 px-2 align-middle">
                 <div class="flex items-center gap-1 flex-wrap">
                     <span class="font-black text-slate-900 uppercase text-[10px]">${item.project_name || '—'}</span>
                     ${item.id_code ? `<span class="text-[9px] font-bold text-slate-500">#${item.id_code}</span>` : ''}
                     ${isManual ? '<span class="px-1 py-0.2 rounded bg-amber-100 text-amber-800 border border-amber-200 text-[7px] font-black uppercase">MAN</span>' : ''}
+                    ${crossBadgeHtml}
                 </div>
                 ${item.order_numbers ? `<div class="font-mono text-[8.5px] font-bold text-indigo-700 truncate" title="${item.order_numbers}">${item.order_numbers}</div>` : ''}
             </td>
-            <td class="py-2 px-2.5 align-middle">
+            <td class="py-2 px-2 align-middle">
                 <div class="font-bold text-slate-900 uppercase truncate" title="${item.client_name || ''}">${item.client_name || '—'}</div>
                 <div class="text-[9px] text-slate-500 truncate">${item.phone || '—'}</div>
             </td>
-            <td class="py-2 px-2 align-middle">
-                <select onchange="window.updateAuditWarehouseField('${item.id}', 'status', this.value)" class="w-full h-7 px-1.5 border rounded-lg text-[8.5px] font-black uppercase outline-none focus:border-indigo-500 cursor-pointer ${statusSelectCls}">
+            <td class="py-2 px-1.5 align-middle">
+                <select onchange="window.updateAuditWarehouseField('${item.id}', 'status', this.value)" class="w-full h-7 px-1 border rounded-lg text-[8px] font-black uppercase outline-none focus:border-indigo-500 cursor-pointer ${statusSelectCls}">
                     ${statusChoices.map(st => `<option value="${st}" ${st === curStatus ? 'selected' : ''}>${st}</option>`).join('')}
                 </select>
             </td>
-            <td class="py-2 px-2 align-middle">${dischargeCellHtml}</td>
+            <td class="py-2 px-1.5 align-middle">${dischargeCellHtml}</td>
             <td class="py-2 px-1 text-center align-middle">
                 <input type="number" min="0" step="1" value="${qty1Val}" onchange="window.updateAuditWarehouseField('${item.id}', 'qty1', this.value)"
-                    class="w-full max-w-[52px] h-7 text-center bg-white border border-slate-200 rounded-lg text-[10px] font-black text-slate-900 outline-none focus:border-indigo-500">
+                    class="w-full max-w-[44px] h-7 text-center bg-white border border-slate-200 rounded-lg text-[9.5px] font-black text-slate-900 outline-none focus:border-indigo-500">
             </td>
             <td class="py-2 px-1 text-center align-middle">
                 <input type="number" min="0" step="1" value="${qty2Val}" onchange="window.updateAuditWarehouseField('${item.id}', 'qty2', this.value)"
-                    class="w-full max-w-[52px] h-7 text-center bg-white border border-slate-200 rounded-lg text-[10px] font-black text-slate-900 outline-none focus:border-indigo-500">
+                    class="w-full max-w-[44px] h-7 text-center bg-white border border-slate-200 rounded-lg text-[9.5px] font-black text-slate-900 outline-none focus:border-indigo-500">
             </td>
             <td class="py-2 px-1 text-center align-middle">
-                <span class="inline-flex items-center justify-center min-w-[28px] h-7 px-1.5 rounded-lg font-black text-[10px] ${missingVal > 0 ? 'bg-rose-100 text-rose-700 border border-rose-200' : 'bg-emerald-100 text-emerald-700 border border-emerald-200'}">
+                <span class="inline-flex items-center justify-center min-w-[24px] h-7 px-1 rounded-lg font-black text-[9.5px] ${missingVal > 0 ? 'bg-rose-100 text-rose-700 border border-rose-200' : 'bg-emerald-100 text-emerald-700 border border-emerald-200'}">
                     ${missingVal}
                 </span>
             </td>
-            <td class="py-2 px-2 text-right font-bold text-slate-900 text-[10px] whitespace-nowrap align-middle" title="${storageDaysHint || 'Sem data de descarga'}">
+            <td class="py-2 px-1.5 text-right align-middle">${dutyCellHtml}</td>
+            <td class="py-2 px-1.5 text-right align-middle">${freightCellHtml}</td>
+            <td class="py-2 px-1.5 text-right font-bold text-slate-900 text-[9.5px] whitespace-nowrap align-middle" title="${storageDaysHint || 'Sem data de descarga'}">
                 ${formatMZN(storageVal)}
             </td>
-            <td class="py-2 px-2 text-right whitespace-nowrap align-middle">
+            <td class="py-2 px-1.5 text-right whitespace-nowrap align-middle">
                 <div class="inline-flex items-center gap-1">
                     ${!isManual ? `
                     <button type="button" onclick="window.openVerifyClientProject('${item.sheet_id}', '${folderId}', '${safeProj}', '${safeClient}')" class="w-6 h-6 bg-slate-900 hover:bg-black text-white rounded-md inline-flex items-center justify-center cursor-pointer transition-all" title="Abrir ficha do cliente">
@@ -19681,6 +19832,8 @@ export function exportAuditWarehousePDF() {
     let totQty2 = 0;
     let totMissing = 0;
     let totStorage = 0;
+    let totUnpaidDuty = 0;
+    let totUnpaidFreight = 0;
 
     const bodyRows = items.map((item, idx) => {
         const projRec = (state.confirm?.projects || []).find(p => p.id === item.project || p.sheetId === item.sheet_id);
@@ -19693,11 +19846,14 @@ export function exportAuditWarehousePDF() {
         const q1 = Number(item.qty1) || 0;
         const q2 = Number(item.qty2) || 0;
         const miss = Number(item.missing ?? Math.max(0, q1 - q2)) || 0;
+        const df = getAuditItemDutyAndFreight(item);
 
         totQty1 += q1;
         totQty2 += q2;
         totMissing += miss;
         totStorage += storageVal;
+        totUnpaidDuty += df.dutyUnpaid;
+        totUnpaidFreight += df.freightUnpaid;
 
         const dischargeTxt = effDischarge ? formatDateDisplay(effDischarge) : '-';
 
@@ -19713,6 +19869,8 @@ export function exportAuditWarehousePDF() {
             String(q1),
             String(q2),
             String(miss),
+            sanitize(df.dutyLabel),
+            sanitize(df.freightLabel),
             sanitize(formatMZN(storageVal))
         ];
     });
@@ -19721,13 +19879,13 @@ export function exportAuditWarehousePDF() {
     doc.setFont('helvetica', 'bold');
     doc.setFontSize(13);
     doc.setTextColor(15, 23, 42);
-    doc.text('AUDITORIA - CARGAS EM ARMAZEM', 14, 14);
+    doc.text('AUDITORIA - CARGAS EM ARMAZEM (FISICO)', 14, 14);
 
     doc.setFont('helvetica', 'normal');
-    doc.setFontSize(8.5);
+    doc.setFontSize(8.2);
     doc.setTextColor(100, 116, 139);
     doc.text(
-        sanitize(`Emissao: ${dateStr} ${timeStr}  |  Clientes: ${items.length}  |  Qty1: ${totQty1}  |  Qty2: ${totQty2}  |  Missing: ${totMissing}  |  Armazenagem Total: ${formatMZN(totStorage)}`),
+        sanitize(`Emissao: ${dateStr} ${timeStr} | Clientes: ${items.length} | Q1: ${totQty1} | Q2: ${totQty2} | Miss: ${totMissing} | Duty Pend: ${formatMZN(totUnpaidDuty)} | Frete Pend: ${formatMZN(totUnpaidFreight)} | Armaz: ${formatMZN(totStorage)}`),
         14,
         19.5
     );
@@ -19736,7 +19894,7 @@ export function exportAuditWarehousePDF() {
         startY: 23,
         margin: { left: 10, right: 10, bottom: 12 },
         tableWidth: 277,
-        head: [['#', 'Projeto', 'ID', 'Order(s)', 'Cliente', 'Celular', 'Status', 'Descarga', 'Qty1', 'Qty2', 'Miss', 'Armazenagem']],
+        head: [['#', 'Proj', 'ID', 'Order(s)', 'Cliente', 'Celular', 'Status', 'Descarga', 'Q1', 'Q2', 'Miss', 'Duty', 'Frete', 'Armaz.']],
         body: [
             ...bodyRows,
             [
@@ -19744,25 +19902,29 @@ export function exportAuditWarehousePDF() {
                 { content: String(totQty1), styles: { halign: 'center', fontStyle: 'bold', fillColor: [238, 242, 255], textColor: [30, 27, 75] } },
                 { content: String(totQty2), styles: { halign: 'center', fontStyle: 'bold', fillColor: [238, 242, 255], textColor: [30, 27, 75] } },
                 { content: String(totMissing), styles: { halign: 'center', fontStyle: 'bold', fillColor: [238, 242, 255], textColor: totMissing > 0 ? [185, 28, 28] : [21, 128, 61] } },
+                { content: sanitize(formatMZN(totUnpaidDuty)), styles: { halign: 'right', fontStyle: 'bold', fillColor: [238, 242, 255], textColor: totUnpaidDuty > 0 ? [185, 28, 28] : [21, 128, 61] } },
+                { content: sanitize(formatMZN(totUnpaidFreight)), styles: { halign: 'right', fontStyle: 'bold', fillColor: [238, 242, 255], textColor: totUnpaidFreight > 0 ? [185, 28, 28] : [21, 128, 61] } },
                 { content: sanitize(formatMZN(totStorage)), styles: { halign: 'right', fontStyle: 'bold', fillColor: [238, 242, 255], textColor: [30, 27, 75] } }
             ]
         ],
         theme: 'grid',
-        styles: { font: 'helvetica', fontSize: 7.5, cellPadding: 2, textColor: [30, 41, 59], lineColor: [226, 232, 240], lineWidth: 0.2, valign: 'middle' },
-        headStyles: { fillColor: [15, 23, 42], textColor: [255, 255, 255], fontStyle: 'bold', fontSize: 7.5, halign: 'center' },
+        styles: { font: 'helvetica', fontSize: 7, cellPadding: 1.6, textColor: [30, 41, 59], lineColor: [226, 232, 240], lineWidth: 0.2, valign: 'middle' },
+        headStyles: { fillColor: [15, 23, 42], textColor: [255, 255, 255], fontStyle: 'bold', fontSize: 7, halign: 'center' },
         columnStyles: {
-            0: { halign: 'center', cellWidth: 8 },
-            1: { halign: 'center', fontStyle: 'bold', cellWidth: 18 },
-            2: { halign: 'center', fontStyle: 'bold', cellWidth: 24, overflow: 'ellipsize' },
-            3: { cellWidth: 32 },
-            4: { fontStyle: 'bold', cellWidth: 52 },
-            5: { halign: 'center', cellWidth: 26 },
-            6: { halign: 'center', cellWidth: 28 },
-            7: { halign: 'center', cellWidth: 22 },
-            8: { halign: 'center', cellWidth: 12 },
-            9: { halign: 'center', cellWidth: 12 },
-            10: { halign: 'center', cellWidth: 12 },
-            11: { halign: 'right', fontStyle: 'bold', cellWidth: 31 }
+            0: { halign: 'center', cellWidth: 7 },
+            1: { halign: 'center', fontStyle: 'bold', cellWidth: 15 },
+            2: { halign: 'center', fontStyle: 'bold', cellWidth: 21, overflow: 'ellipsize' },
+            3: { cellWidth: 24 },
+            4: { fontStyle: 'bold', cellWidth: 40 },
+            5: { halign: 'center', cellWidth: 21 },
+            6: { halign: 'center', cellWidth: 23 },
+            7: { halign: 'center', cellWidth: 19 },
+            8: { halign: 'center', cellWidth: 9 },
+            9: { halign: 'center', cellWidth: 9 },
+            10: { halign: 'center', cellWidth: 10 },
+            11: { halign: 'right', fontStyle: 'bold', cellWidth: 26 },
+            12: { halign: 'right', fontStyle: 'bold', cellWidth: 26 },
+            13: { halign: 'right', fontStyle: 'bold', cellWidth: 27 }
         }
     });
 
@@ -20106,6 +20268,721 @@ export async function submitManualAuditWarehouseForm(e) {
     }
 }
 window.submitManualAuditWarehouseForm = submitManualAuditWarehouseForm;
+
+/**
+ * MODAL DE IMPORTAÇÃO EM LOTE: Cargas em Armazém de Projetos Descarregados
+ * Grava em coleção separada (audit_system_warehouse) para comparar Físico vs Sistema sem misturar!
+ */
+export async function openImportAuditWarehouseModal() {
+    if (!state.confirm) state.confirm = {};
+    setLoader(true, 'A verificar projetos descarregados...');
+    try {
+        state.confirm.allClientsCache = null;
+        const allClients = getAllProjectsClients();
+        state.confirm.allClients = allClients;
+        await listAuditSystemWarehouseItems();
+    } finally {
+        setLoader(false);
+    }
+
+    const allClients = state.confirm.allClients || [];
+    const existingKeys = new Set((state.confirm?.auditSystemWarehouseItems || []).map(x => x.client_key));
+    const projects = state.confirm?.projects || [];
+
+    // Agrupar clientes não entregues por projeto (apenas projetos com Data de Descarga válida)
+    const eligibleProjects = [];
+    projects.forEach(p => {
+        const dDate = p.dischargeDate || p.discharge_date || '';
+        if (!hasValidDischargeDate(dDate)) return;
+
+        const projClients = allClients.filter(c => c.projectId === p.id && !c.isDelivered);
+        if (projClients.length === 0) return;
+
+        const newClients = projClients.filter(c => !existingKeys.has(buildAuditClientKey(c.sheetId, c.idCode, c.name)));
+        eligibleProjects.push({
+            projectId: p.id,
+            projectName: p.name || '—',
+            sheetId: p.sheetId || '',
+            dischargeDate: dDate,
+            totalInWarehouse: projClients.length,
+            alreadyImported: projClients.length - newClients.length,
+            newClients
+        });
+    });
+
+    eligibleProjects.sort((a, b) =>
+        String(b.projectName || '').localeCompare(String(a.projectName || ''), 'pt', { numeric: true, sensitivity: 'base' })
+    );
+
+    window._auditImportEligibleProjects = eligibleProjects;
+
+    const existing = document.getElementById('modal-import-audit-warehouse');
+    if (existing) existing.remove();
+
+    const modal = document.createElement('div');
+    modal.id = 'modal-import-audit-warehouse';
+    modal.className = 'modal-bg fixed inset-0 z-[165] flex items-center justify-center p-4 backdrop-blur-md';
+    modal.onclick = (e) => { if (e.target === modal) modal.remove(); };
+
+    const totalNewAll = eligibleProjects.reduce((s, p) => s + p.newClients.length, 0);
+
+    modal.innerHTML = `
+        <div class="bg-white w-full max-w-2xl max-h-[90vh] rounded-3xl shadow-2xl border border-slate-200 text-slate-900 flex flex-col overflow-hidden scale-in">
+            <div class="px-5 py-4 border-b border-slate-100 bg-emerald-50/70 flex items-center justify-between shrink-0">
+                <div>
+                    <h3 class="text-sm font-black uppercase tracking-tight text-emerald-950">📥 Importar Cargas em Armazém</h3>
+                    <p class="text-[10px] font-bold text-emerald-700/90 uppercase mt-0.5">Apenas projetos já descarregados e clientes não entregues (sem duplicados)</p>
+                </div>
+                <button type="button" onclick="document.getElementById('modal-import-audit-warehouse')?.remove()" class="w-8 h-8 rounded-xl bg-white border border-emerald-200 text-emerald-700 hover:text-rose-600 font-bold text-xs cursor-pointer">✕</button>
+            </div>
+
+            <div class="px-5 py-3 border-b border-slate-100 bg-slate-50/70 flex flex-wrap items-center justify-between gap-2 shrink-0">
+                <div class="relative flex-1 min-w-[180px]">
+                    <input type="text" id="input-import-audit-filter" oninput="window.filterImportAuditProjectsList()" placeholder="PROCURAR PROJETO..." class="w-full h-8 pl-8 pr-3 bg-white border border-slate-200 rounded-xl text-[10px] font-bold uppercase outline-none focus:border-emerald-500">
+                    <span class="absolute left-2.5 top-1/2 -translate-y-1/2 text-slate-400">
+                        <svg xmlns="http://www.w3.org/2000/svg" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"></circle><line x1="21" y1="21" x2="16.65" y2="16.65"></line></svg>
+                    </span>
+                </div>
+                <div class="flex items-center gap-1.5 shrink-0">
+                    <button type="button" onclick="window.toggleAllImportAuditProjects(true)" class="h-8 px-3 bg-white hover:bg-emerald-50 border border-slate-200 hover:border-emerald-300 text-slate-700 hover:text-emerald-800 rounded-xl text-[9.5px] font-black uppercase cursor-pointer transition-all">Selecionar Tudo</button>
+                    <button type="button" onclick="window.toggleAllImportAuditProjects(false)" class="h-8 px-3 bg-white hover:bg-slate-100 border border-slate-200 text-slate-500 rounded-xl text-[9.5px] font-black uppercase cursor-pointer transition-all">Limpar</button>
+                </div>
+            </div>
+
+            <div id="import-audit-projects-list" class="p-4 overflow-y-auto custom-scrollbar space-y-2 flex-1">
+                <!-- Populado via JS -->
+            </div>
+
+            <div id="import-audit-progress-wrap" class="hidden px-5 py-2.5 bg-emerald-50 border-t border-emerald-100">
+                <div class="flex items-center justify-between text-[10px] font-black uppercase text-emerald-900 mb-1">
+                    <span id="import-audit-progress-text">A importar...</span>
+                    <span id="import-audit-progress-pct">0%</span>
+                </div>
+                <div class="w-full h-2 bg-emerald-100 rounded-full overflow-hidden">
+                    <div id="import-audit-progress-bar" class="h-full bg-emerald-600 transition-all duration-150" style="width: 0%"></div>
+                </div>
+            </div>
+
+            <div class="px-5 py-3.5 border-t border-slate-100 bg-slate-50 flex flex-wrap items-center justify-between gap-2 shrink-0">
+                <span id="import-audit-selection-summary" class="text-[10px] font-black uppercase text-slate-600">
+                    ${eligibleProjects.length} projeto(s) descarregado(s) • ${totalNewAll} carga(s) disponíveis
+                </span>
+                <div class="flex items-center gap-2">
+                    <button type="button" onclick="document.getElementById('modal-import-audit-warehouse')?.remove()" class="h-9 px-4 bg-white border border-slate-200 hover:bg-slate-100 text-slate-600 rounded-xl text-[10px] font-black uppercase cursor-pointer">Cancelar</button>
+                    <button type="button" id="btn-confirm-import-audit" onclick="window.runImportAuditWarehouseSelected()" disabled class="h-9 px-5 bg-emerald-600 hover:bg-emerald-700 disabled:opacity-40 disabled:pointer-events-none text-white rounded-xl text-[10px] font-black uppercase shadow-sm cursor-pointer transition-all">
+                        📥 Importar Selecionados (0)
+                    </button>
+                </div>
+            </div>
+        </div>
+    `;
+    document.body.appendChild(modal);
+    window._auditImportSelectedIds = new Set();
+    filterImportAuditProjectsList();
+}
+window.openImportAuditWarehouseModal = openImportAuditWarehouseModal;
+
+export function filterImportAuditProjectsList() {
+    const listEl = document.getElementById('import-audit-projects-list');
+    if (!listEl) return;
+
+    const q = (document.getElementById('input-import-audit-filter')?.value || '').trim().toLowerCase();
+    const all = window._auditImportEligibleProjects || [];
+    const selected = window._auditImportSelectedIds || new Set();
+    const filtered = q ? all.filter(p => String(p.projectName || '').toLowerCase().includes(q)) : all;
+
+    if (filtered.length === 0) {
+        listEl.innerHTML = `<div class="py-10 text-center text-xs font-bold uppercase tracking-widest text-slate-400">Nenhum projeto descarregado com cargas pendentes em armazém encontrado.</div>`;
+        updateImportAuditSelectionSummary();
+        return;
+    }
+
+    listEl.innerHTML = filtered.map(p => {
+        const hasNew = p.newClients.length > 0;
+        const isChecked = hasNew && selected.has(p.projectId);
+        const dateTxt = formatDateDisplay(p.dischargeDate);
+        const calc = computeAuditStorage500PerDay(p.dischargeDate);
+
+        return `
+            <label class="flex items-center justify-between gap-3 p-3 rounded-2xl border transition-all ${hasNew ? (isChecked ? 'bg-emerald-50/70 border-emerald-300 cursor-pointer' : 'bg-white border-slate-200 hover:border-emerald-300 cursor-pointer') : 'bg-slate-50 border-slate-100 opacity-65 cursor-default'}">
+                <div class="flex items-center gap-3 min-w-0">
+                    <input type="checkbox" ${isChecked ? 'checked' : ''} ${!hasNew ? 'disabled' : ''} onchange="window.toggleSingleImportAuditProject('${p.projectId}', this.checked)" class="w-4 h-4 rounded text-emerald-600 cursor-pointer shrink-0">
+                    <div class="min-w-0">
+                        <div class="flex items-center gap-2 flex-wrap">
+                            <span class="text-xs font-black uppercase text-slate-900">${p.projectName}</span>
+                            <span class="text-[9.5px] font-bold text-slate-500">Descarga: ${dateTxt} (${calc.days}d)</span>
+                        </div>
+                        <p class="text-[9.5px] font-semibold text-slate-500 mt-0.5">
+                            ${p.totalInWarehouse} cliente(s) em armazém${p.alreadyImported > 0 ? ` • ${p.alreadyImported} já importado(s)` : ''}
+                        </p>
+                    </div>
+                </div>
+                <div class="shrink-0">
+                    ${hasNew
+                        ? `<span class="px-2.5 py-1 rounded-xl bg-emerald-100 text-emerald-800 border border-emerald-200 text-[9.5px] font-black uppercase">+${p.newClients.length} novo${p.newClients.length === 1 ? '' : 's'}</span>`
+                        : `<span class="px-2.5 py-1 rounded-xl bg-slate-100 text-slate-500 border border-slate-200 text-[9px] font-black uppercase">✓ Tudo importado</span>`}
+                </div>
+            </label>
+        `;
+    }).join('');
+
+    updateImportAuditSelectionSummary();
+}
+window.filterImportAuditProjectsList = filterImportAuditProjectsList;
+
+export function toggleSingleImportAuditProject(projectId, checked) {
+    if (!window._auditImportSelectedIds) window._auditImportSelectedIds = new Set();
+    if (checked) window._auditImportSelectedIds.add(projectId);
+    else window._auditImportSelectedIds.delete(projectId);
+    filterImportAuditProjectsList();
+}
+window.toggleSingleImportAuditProject = toggleSingleImportAuditProject;
+
+export function toggleAllImportAuditProjects(selectAll) {
+    if (!window._auditImportSelectedIds) window._auditImportSelectedIds = new Set();
+    const q = (document.getElementById('input-import-audit-filter')?.value || '').trim().toLowerCase();
+    const all = window._auditImportEligibleProjects || [];
+    const target = q ? all.filter(p => String(p.projectName || '').toLowerCase().includes(q)) : all;
+
+    if (selectAll) {
+        target.forEach(p => {
+            if (p.newClients.length > 0) window._auditImportSelectedIds.add(p.projectId);
+        });
+    } else {
+        target.forEach(p => window._auditImportSelectedIds.delete(p.projectId));
+    }
+    filterImportAuditProjectsList();
+}
+window.toggleAllImportAuditProjects = toggleAllImportAuditProjects;
+
+function updateImportAuditSelectionSummary() {
+    const selected = window._auditImportSelectedIds || new Set();
+    const all = window._auditImportEligibleProjects || [];
+    const selectedProjects = all.filter(p => selected.has(p.projectId) && p.newClients.length > 0);
+    const totalClients = selectedProjects.reduce((s, p) => s + p.newClients.length, 0);
+
+    const summaryEl = document.getElementById('import-audit-selection-summary');
+    const btn = document.getElementById('btn-confirm-import-audit');
+    if (summaryEl) {
+        summaryEl.textContent = selectedProjects.length > 0
+            ? `${selectedProjects.length} projeto(s) selecionado(s) • ${totalClients} cliente(s) a importar`
+            : `${all.length} projeto(s) descarregado(s) disponíveis`;
+    }
+    if (btn) {
+        btn.disabled = totalClients === 0;
+        btn.textContent = `📥 Importar Selecionados (${totalClients})`;
+    }
+}
+
+export async function runImportAuditWarehouseSelected() {
+    const selected = window._auditImportSelectedIds || new Set();
+    const all = window._auditImportEligibleProjects || [];
+    const selectedProjects = all.filter(p => selected.has(p.projectId) && p.newClients.length > 0);
+    const queue = [];
+    selectedProjects.forEach(p => {
+        p.newClients.forEach(c => queue.push({ project: p, client: c }));
+    });
+
+    if (queue.length === 0) return;
+
+    const btn = document.getElementById('btn-confirm-import-audit');
+    const progWrap = document.getElementById('import-audit-progress-wrap');
+    const progText = document.getElementById('import-audit-progress-text');
+    const progPct = document.getElementById('import-audit-progress-pct');
+    const progBar = document.getElementById('import-audit-progress-bar');
+
+    if (btn) btn.disabled = true;
+    if (progWrap) progWrap.classList.remove('hidden');
+
+    let imported = 0;
+    let skipped = 0;
+
+    for (let i = 0; i < queue.length; i++) {
+        const { client: c } = queue[i];
+        const clientKey = buildAuditClientKey(c.sheetId, c.idCode, c.name);
+        const autoStorage = computeAuditStorage500PerDay(c.dischargeDate);
+        const computedStorage = autoStorage.cost > 0 ? autoStorage.cost : (c.storageValue || 0);
+        const qty1 = c.dischargedQty > 0 ? c.dischargedQty : (c.packages || 0);
+        const qty2 = c.deliveredQty > 0 ? c.deliveredQty : 0;
+        const missing = Math.max(0, qty1 - qty2);
+
+        try {
+            await createAuditSystemWarehouseItem({
+                project: c.projectId || null,
+                project_name: c.projectName || '',
+                sheet_id: c.sheetId || '',
+                client_key: clientKey,
+                id_code: c.idCode || '',
+                order_numbers: (c.orderNumbers || []).join(', '),
+                client_name: c.name || '',
+                phone: c.phone || '',
+                cargo_description: c.cargo || '',
+                duty_amount: c.duty || 0,
+                paid_amount: c.paid || 0,
+                balance_amount: c.balance || 0,
+                status: 'NO ARMAZÉM',
+                discharge_date: c.dischargeDate || '',
+                qty1,
+                qty2,
+                missing,
+                storage_value: computedStorage,
+                notes: ''
+            });
+            imported++;
+        } catch (err) {
+            skipped++;
+        }
+
+        const pct = Math.round(((i + 1) / queue.length) * 100);
+        if (progText) progText.textContent = `A importar ${i + 1} de ${queue.length} (${c.projectName})...`;
+        if (progPct) progPct.textContent = `${pct}%`;
+        if (progBar) progBar.style.width = `${pct}%`;
+    }
+
+    document.getElementById('modal-import-audit-warehouse')?.remove();
+    await listAuditSystemWarehouseItems();
+    renderAuditSystemWarehouseTable(true);
+    renderAuditWarehouseTable(false);
+    toggleAuditSystemWarehouseTable(true);
+
+    toast(
+        `✅ Importação concluída (Listas Sistema): ${imported} carga(s) importada(s)${skipped > 0 ? ` (${skipped} já existente(s))` : ''}!`,
+        'success'
+    );
+}
+window.runImportAuditWarehouseSelected = runImportAuditWarehouseSelected;
+
+/**
+ * TABELA LISTAS IMPORTADAS DO SISTEMA (audit_system_warehouse) + CRUZAMENTO FÍSICO VS SISTEMA
+ */
+export function toggleAuditSystemWarehouseTable(forceState = null) {
+    const card = document.getElementById('audit-system-warehouse-card');
+    const labelEl = document.getElementById('label-toggle-audit-system-warehouse');
+    if (!card) return;
+    const shouldShow = forceState !== null ? Boolean(forceState) : card.classList.contains('hidden');
+    card.classList.toggle('hidden', !shouldShow);
+    if (labelEl) {
+        labelEl.textContent = shouldShow ? 'Ocultar Import.' : 'Importados';
+    }
+    if (shouldShow) {
+        renderAuditSystemWarehouseTable(false);
+    }
+}
+window.toggleAuditSystemWarehouseTable = toggleAuditSystemWarehouseTable;
+
+export function setAuditSystemWarehouseFilter(filter) {
+    if (!state.confirm) state.confirm = {};
+    state.confirm.auditSystemFilter = filter || 'ALL';
+    state.confirm.auditSystemPage = 1;
+    const btns = {
+        ALL: document.getElementById('btn-sys-filter-all'),
+        MATCHED: document.getElementById('btn-sys-filter-matched'),
+        MISSING: document.getElementById('btn-sys-filter-missing')
+    };
+    Object.entries(btns).forEach(([k, el]) => {
+        if (!el) return;
+        if (k === state.confirm.auditSystemFilter) {
+            el.className = 'px-2 py-1 rounded-lg bg-teal-600 text-white cursor-pointer transition-all';
+        } else {
+            el.className = 'px-2 py-1 rounded-lg text-slate-600 hover:text-black cursor-pointer transition-all';
+        }
+    });
+    renderAuditSystemWarehouseTable(true);
+}
+window.setAuditSystemWarehouseFilter = setAuditSystemWarehouseFilter;
+
+export function setAuditSystemPayFilter(payFilter) {
+    if (!state.confirm) state.confirm = {};
+    state.confirm.auditSystemPayFilter = payFilter || 'ALL';
+    state.confirm.auditSystemPage = 1;
+    renderAuditSystemWarehouseTable(true);
+}
+window.setAuditSystemPayFilter = setAuditSystemPayFilter;
+
+function matchesAuditSystemPayFilter(item, payFilter) {
+    if (!payFilter || payFilter === 'ALL') return true;
+    const df = getAuditItemDutyAndFreight(item);
+    if (payFilter === 'BOTH_PAID') return df.dutyPaid && df.freightPaid;
+    if (payFilter === 'DUTY_PAID') return df.dutyPaid;
+    if (payFilter === 'FREIGHT_PAID') return df.freightPaid;
+    if (payFilter === 'ANY_UNPAID') return !df.dutyPaid || !df.freightPaid;
+    return true;
+}
+
+export function setAuditSystemWarehousePage(page) {
+    if (!state.confirm) state.confirm = {};
+    state.confirm.auditSystemPage = Math.max(1, parseInt(page, 10) || 1);
+    renderAuditSystemWarehouseTable(false);
+}
+window.setAuditSystemWarehousePage = setAuditSystemWarehousePage;
+
+export function setAuditSystemWarehousePageSize(size) {
+    if (!state.confirm) state.confirm = {};
+    state.confirm.auditSystemPageSize = size === 'all' ? 'all' : (parseInt(size, 10) || 10);
+    state.confirm.auditSystemPage = 1;
+    renderAuditSystemWarehouseTable(false);
+}
+window.setAuditSystemWarehousePageSize = setAuditSystemWarehousePageSize;
+
+function findPhysicalMatchForSystemItem(sysItem) {
+    const physicalItems = state.confirm?.auditWarehouseItems || [];
+    const byKey = physicalItems.find(p => p.client_key && p.client_key === sysItem.client_key);
+    if (byKey) return byKey;
+    const norm = (v) => String(v || '').trim().toUpperCase();
+    return physicalItems.find(p =>
+        sysItem.id_code &&
+        norm(p.id_code) === norm(sysItem.id_code) &&
+        norm(p.project_name) === norm(sysItem.project_name)
+    ) || null;
+}
+
+export function renderAuditSystemWarehouseTable(resetPage = false) {
+    const tbody = document.getElementById('tbody-audit-system-warehouse');
+    const emptyEl = document.getElementById('audit-system-warehouse-empty');
+    const summaryEl = document.getElementById('audit-system-warehouse-summary');
+    const badgeEl = document.getElementById('badge-audit-system-warehouse-count');
+    const allItems = state.confirm?.auditSystemWarehouseItems || [];
+    if (badgeEl) badgeEl.textContent = String(allItems.length);
+    if (!tbody) return;
+
+    if (!state.confirm) state.confirm = {};
+    if (resetPage || !state.confirm.auditSystemPage) state.confirm.auditSystemPage = 1;
+    if (!state.confirm.auditSystemPageSize) state.confirm.auditSystemPageSize = 10;
+    const modeFilter = state.confirm.auditSystemFilter || 'ALL';
+    const payFilter = state.confirm.auditSystemPayFilter || document.getElementById('select-audit-system-pay-filter')?.value || 'ALL';
+
+    const searchRaw = (document.getElementById('input-audit-system-warehouse-search')?.value || '').trim().toLowerCase();
+
+    const enriched = allItems.map(it => {
+        const phys = findPhysicalMatchForSystemItem(it);
+        return { item: it, phys, matched: Boolean(phys) };
+    });
+
+    let filtered = enriched;
+    if (modeFilter === 'MATCHED') filtered = filtered.filter(x => x.matched);
+    else if (modeFilter === 'MISSING') filtered = filtered.filter(x => !x.matched);
+
+    if (payFilter !== 'ALL') {
+        filtered = filtered.filter(({ item }) => matchesAuditSystemPayFilter(item, payFilter));
+    }
+
+    if (searchRaw) {
+        filtered = filtered.filter(({ item: it }) =>
+            String(it.project_name || '').toLowerCase().includes(searchRaw) ||
+            String(it.id_code || '').toLowerCase().includes(searchRaw) ||
+            String(it.order_numbers || '').toLowerCase().includes(searchRaw) ||
+            String(it.client_name || '').toLowerCase().includes(searchRaw) ||
+            String(it.phone || '').toLowerCase().includes(searchRaw)
+        );
+    }
+
+    tbody.innerHTML = '';
+
+    if (filtered.length === 0) {
+        emptyEl?.classList.remove('hidden');
+        if (summaryEl) {
+            summaryEl.innerHTML = `<span>Importados: <strong>0</strong></span><span>Conferidos: 0 • Falta no Físico: 0</span>`;
+        }
+        return;
+    }
+
+    emptyEl?.classList.add('hidden');
+
+    const pageSize = state.confirm.auditSystemPageSize;
+    const totalPages = pageSize === 'all' ? 1 : Math.max(1, Math.ceil(filtered.length / pageSize));
+    const currentPage = Math.min(Math.max(1, state.confirm.auditSystemPage), totalPages);
+    state.confirm.auditSystemPage = currentPage;
+
+    const startIdx = pageSize === 'all' ? 0 : (currentPage - 1) * pageSize;
+    const pageRows = pageSize === 'all' ? filtered : filtered.slice(startIdx, startIdx + pageSize);
+
+    const matchedCount = filtered.filter(x => x.matched).length;
+    const missingCount = filtered.length - matchedCount;
+    const totStorage = filtered.reduce((s, { item }) => {
+        const calc = computeAuditStorage500PerDay(item.discharge_date);
+        return s + (calc.cost > 0 ? calc.cost : (Number(item.storage_value) || 0));
+    }, 0);
+    const totUnpaidDuty = filtered.reduce((s, { item }) => s + getAuditItemDutyAndFreight(item).dutyUnpaid, 0);
+    const totUnpaidFreight = filtered.reduce((s, { item }) => s + getAuditItemDutyAndFreight(item).freightUnpaid, 0);
+
+    if (summaryEl) {
+        const paginationHtml = `
+            <div class="flex items-center gap-2">
+                <select onchange="window.setAuditSystemWarehousePageSize(this.value)" class="h-7 bg-white border border-teal-200 rounded-lg px-2 text-[9px] font-black uppercase text-teal-900 outline-none cursor-pointer">
+                    <option value="10" ${pageSize === 10 ? 'selected' : ''}>10 / pág</option>
+                    <option value="25" ${pageSize === 25 ? 'selected' : ''}>25 / pág</option>
+                    <option value="50" ${pageSize === 50 ? 'selected' : ''}>50 / pág</option>
+                    <option value="all" ${pageSize === 'all' ? 'selected' : ''}>Todos</option>
+                </select>
+                ${pageSize !== 'all' ? `
+                <div class="h-7 flex items-center bg-white border border-teal-200 rounded-lg p-0.5">
+                    <button type="button" onclick="window.setAuditSystemWarehousePage(${currentPage - 1})" ${currentPage <= 1 ? 'disabled' : ''} class="h-6 w-6 flex items-center justify-center rounded text-teal-800 hover:bg-teal-50 disabled:opacity-30 disabled:pointer-events-none cursor-pointer font-black text-xs">‹</button>
+                    <span class="px-2 text-[9px] font-black text-teal-950 select-none">${currentPage} / ${totalPages}</span>
+                    <button type="button" onclick="window.setAuditSystemWarehousePage(${currentPage + 1})" ${currentPage >= totalPages ? 'disabled' : ''} class="h-6 w-6 flex items-center justify-center rounded text-teal-800 hover:bg-teal-50 disabled:opacity-30 disabled:pointer-events-none cursor-pointer font-black text-xs">›</button>
+                </div>
+                ` : ''}
+            </div>
+        `;
+        summaryEl.innerHTML = `
+            <div class="flex flex-wrap items-center gap-2.5">
+                <span><strong>${startIdx + 1}–${startIdx + pageRows.length}</strong> de <strong>${filtered.length}</strong></span>
+                <span class="text-teal-300">|</span>
+                <span class="text-emerald-700">✅ <strong>${matchedCount}</strong></span>
+                <span class="${missingCount > 0 ? 'text-rose-700' : 'text-slate-500'}">⚠️ <strong>${missingCount}</strong></span>
+                <span class="text-teal-300">|</span>
+                <span class="${totUnpaidDuty > 0 ? 'text-rose-700' : 'text-emerald-700'}">Duty Pend.: <strong>${formatMZN(totUnpaidDuty)}</strong></span>
+                <span class="${totUnpaidFreight > 0 ? 'text-rose-700' : 'text-emerald-700'}">Frete Pend.: <strong>${formatMZN(totUnpaidFreight)}</strong></span>
+                <span>Armaz.: <strong>${formatMZN(totStorage)}</strong></span>
+            </div>
+            ${paginationHtml}
+        `;
+    }
+
+    const isAuditAdmin = (pb.authStore.model?.role || 'USER').toUpperCase() === 'ADMIN';
+
+    pageRows.forEach(({ item, phys, matched }) => {
+        const tr = document.createElement('tr');
+        tr.className = 'hover:bg-teal-50/30 transition-colors';
+
+        const projRecord = (state.confirm?.projects || []).find(p => p.id === item.project || p.sheetId === item.sheet_id);
+        const effDischarge = item.discharge_date || projRecord?.dischargeDate || projRecord?.discharge_date || '';
+        const calc = computeAuditStorage500PerDay(effDischarge);
+        const storageVal = calc.cost > 0 ? calc.cost : (Number(item.storage_value) || 0);
+        const storageHint = calc.days > 0 ? `${calc.days}d × 500 MT` : 'Sem data de descarga';
+        const dischargeDisplay = effDischarge ? formatDateDisplay(effDischarge) : '—';
+        const df = getAuditItemDutyAndFreight(item);
+
+        const dutyCellHtml = df.dutyLabel === 'PAID'
+            ? `<span class="inline-flex items-center px-1.5 py-0.5 rounded bg-emerald-100 text-emerald-800 border border-emerald-200 text-[8.5px] font-black uppercase">PAID</span>`
+            : `<span class="font-black text-rose-700 text-[9.5px] whitespace-nowrap">${df.dutyLabel}</span>`;
+        const freightCellHtml = df.freightLabel === 'PAID'
+            ? `<span class="inline-flex items-center px-1.5 py-0.5 rounded bg-emerald-100 text-emerald-800 border border-emerald-200 text-[8.5px] font-black uppercase">PAID</span>`
+            : `<span class="font-black text-rose-700 text-[9.5px] whitespace-nowrap">${df.freightLabel}</span>`;
+
+        const crossHtml = matched
+            ? `<span class="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-lg bg-emerald-100 text-emerald-800 border border-emerald-200 text-[8px] font-black uppercase" title="Encontrado no Armazém Físico (Qty1: ${phys.qty1 || 0} / Qty2: ${phys.qty2 || 0})">✅ Conferido</span>`
+            : `<span class="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-lg bg-rose-100 text-rose-700 border border-rose-200 text-[8px] font-black uppercase" title="Consta na lista importada mas ainda não foi confirmado no Armazém Físico">⚠️ Falta Físico</span>`;
+
+        const safeProj = String(item.project_name || '').replace(/'/g, "\\'");
+        const safeClient = String(item.id_code || item.client_name || '').replace(/'/g, "\\'");
+        const folderId = projRecord?.folderId || '';
+
+        tr.innerHTML = `
+            <td class="py-2 px-2 align-middle">
+                <div class="flex items-center gap-1 flex-wrap">
+                    <span class="font-black text-slate-900 uppercase text-[10px]">${item.project_name || '—'}</span>
+                    ${item.id_code ? `<span class="text-[9px] font-bold text-slate-500">#${item.id_code}</span>` : ''}
+                </div>
+                ${item.order_numbers ? `<div class="font-mono text-[8.5px] font-bold text-teal-700 truncate" title="${item.order_numbers}">${item.order_numbers}</div>` : ''}
+            </td>
+            <td class="py-2 px-2 align-middle">
+                <div class="font-bold text-slate-900 uppercase truncate" title="${item.client_name || ''}">${item.client_name || '—'}</div>
+                <div class="text-[9px] text-slate-500 truncate">${item.phone || '—'}</div>
+            </td>
+            <td class="py-2 px-1.5 align-middle">${crossHtml}</td>
+            <td class="py-2 px-1.5 font-bold text-slate-600 text-[9px] whitespace-nowrap align-middle">${dischargeDisplay}</td>
+            <td class="py-2 px-1 text-center font-black text-slate-800 align-middle">${Number(item.qty1) || 0}</td>
+            <td class="py-2 px-1.5 text-right align-middle">${dutyCellHtml}</td>
+            <td class="py-2 px-1.5 text-right align-middle">${freightCellHtml}</td>
+            <td class="py-2 px-1.5 text-right font-bold text-slate-900 text-[9.5px] whitespace-nowrap align-middle" title="${storageHint}">${formatMZN(storageVal)}</td>
+            <td class="py-2 px-1.5 text-right whitespace-nowrap align-middle">
+                <div class="inline-flex items-center gap-1">
+                    ${!matched ? `
+                    <button type="button" onclick="window.confirmSystemItemInPhysical('${item.id}')" class="w-6 h-6 bg-indigo-600 hover:bg-indigo-700 text-white rounded-md inline-flex items-center justify-center cursor-pointer transition-all" title="Confirmar no Armazém Físico (copiar para Físico)">
+                        <svg xmlns="http://www.w3.org/2000/svg" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><line x1="12" y1="5" x2="12" y2="19"></line><line x1="5" y1="12" x2="19" y2="12"></line></svg>
+                    </button>
+                    ` : ''}
+                    ${item.sheet_id ? `
+                    <button type="button" onclick="window.openVerifyClientProject('${item.sheet_id}', '${folderId}', '${safeProj}', '${safeClient}')" class="w-6 h-6 bg-slate-900 hover:bg-black text-white rounded-md inline-flex items-center justify-center cursor-pointer transition-all" title="Abrir ficha do cliente">
+                        <svg xmlns="http://www.w3.org/2000/svg" width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"></path><polyline points="15 3 21 3 21 9"></polyline><line x1="10" y1="14" x2="21" y2="3"></line></svg>
+                    </button>
+                    ` : ''}
+                    ${isAuditAdmin ? `
+                    <button type="button" onclick="window.removeAuditSystemWarehouseItem('${item.id}')" class="w-6 h-6 bg-white hover:bg-rose-50 text-slate-400 hover:text-rose-600 border border-slate-200 hover:border-rose-200 rounded-md inline-flex items-center justify-center cursor-pointer transition-all text-[10px]" title="Remover da lista importada (Apenas ADMIN)">
+                        ✕
+                    </button>
+                    ` : ''}
+                </div>
+            </td>
+        `;
+        tbody.appendChild(tr);
+    });
+}
+window.renderAuditSystemWarehouseTable = renderAuditSystemWarehouseTable;
+
+export async function confirmSystemItemInPhysical(sysItemId) {
+    const item = (state.confirm?.auditSystemWarehouseItems || []).find(x => x.id === sysItemId);
+    if (!item) return;
+    if (findPhysicalMatchForSystemItem(item)) {
+        toast('Este cliente já está confirmado no Armazém Físico.', 'info');
+        return;
+    }
+    try {
+        await createAuditWarehouseItem({
+            project: item.project || null,
+            project_name: item.project_name || '',
+            sheet_id: item.sheet_id || '',
+            client_key: item.client_key,
+            id_code: item.id_code || '',
+            order_numbers: item.order_numbers || '',
+            client_name: item.client_name || '',
+            phone: item.phone || '',
+            cargo_description: item.cargo_description || '',
+            duty_amount: item.duty_amount || 0,
+            paid_amount: item.paid_amount || 0,
+            balance_amount: item.balance_amount || 0,
+            status: 'NO ARMAZÉM',
+            discharge_date: item.discharge_date || '',
+            qty1: Number(item.qty1) || 0,
+            qty2: Number(item.qty1) || 0,
+            missing: 0,
+            storage_value: Number(item.storage_value) || 0,
+            notes: ''
+        });
+        toast(`✅ ${item.client_name || item.id_code} confirmado no Armazém Físico!`, 'success');
+        renderAuditWarehouseTable(false);
+        renderAuditSystemWarehouseTable(false);
+    } catch (err) {
+        toast('Erro ao confirmar no Físico: ' + err.message, 'error');
+    }
+}
+window.confirmSystemItemInPhysical = confirmSystemItemInPhysical;
+
+export async function removeAuditSystemWarehouseItem(id) {
+    const role = (pb.authStore.model?.role || 'USER').toUpperCase();
+    if (role !== 'ADMIN') {
+        toast('Acesso Negado: Apenas Administradores podem remover registos das Listas Importadas.', 'error');
+        return;
+    }
+    if (!confirm('Remover este registo das Listas Importadas (Sistema)?')) return;
+    try {
+        await deleteAuditSystemWarehouseItem(id);
+        renderAuditSystemWarehouseTable(false);
+        renderAuditWarehouseTable(false);
+        toast('Registo removido das Listas Importadas.', 'info');
+    } catch (err) {
+        toast('Erro ao remover: ' + err.message, 'error');
+    }
+}
+window.removeAuditSystemWarehouseItem = removeAuditSystemWarehouseItem;
+
+export function exportAuditSystemWarehousePDF() {
+    const jsPDFCtor = window.jspdf?.jsPDF;
+    if (!jsPDFCtor) {
+        toast('Biblioteca PDF (jsPDF) não carregada. Recarregue a página.', 'error');
+        return;
+    }
+    const modeFilter = state.confirm?.auditSystemFilter || 'ALL';
+    const payFilter = state.confirm?.auditSystemPayFilter || document.getElementById('select-audit-system-pay-filter')?.value || 'ALL';
+    const searchRaw = (document.getElementById('input-audit-system-warehouse-search')?.value || '').trim().toLowerCase();
+    const allItems = state.confirm?.auditSystemWarehouseItems || [];
+    let filtered = allItems.map(it => ({ item: it, phys: findPhysicalMatchForSystemItem(it), matched: Boolean(findPhysicalMatchForSystemItem(it)) }));
+    if (modeFilter === 'MATCHED') filtered = filtered.filter(x => x.matched);
+    else if (modeFilter === 'MISSING') filtered = filtered.filter(x => !x.matched);
+    if (payFilter !== 'ALL') filtered = filtered.filter(({ item }) => matchesAuditSystemPayFilter(item, payFilter));
+    if (searchRaw) {
+        filtered = filtered.filter(({ item: it }) =>
+            String(it.project_name || '').toLowerCase().includes(searchRaw) ||
+            String(it.id_code || '').toLowerCase().includes(searchRaw) ||
+            String(it.order_numbers || '').toLowerCase().includes(searchRaw) ||
+            String(it.client_name || '').toLowerCase().includes(searchRaw) ||
+            String(it.phone || '').toLowerCase().includes(searchRaw)
+        );
+    }
+    if (filtered.length === 0) {
+        toast('Não existem registos para exportar.', 'warning');
+        return;
+    }
+
+    const sanitize = (str) => String(str ?? '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^\x20-\x7E]/g, ' ').replace(/\s+/g, ' ').trim();
+    const doc = new jsPDFCtor({ orientation: 'landscape', unit: 'mm', format: 'a4' });
+    const now = new Date();
+    const dateStr = now.toLocaleDateString('pt-PT');
+    const timeStr = now.toLocaleTimeString('pt-PT', { hour: '2-digit', minute: '2-digit' });
+
+    let totQty = 0;
+    let totStorage = 0;
+    let totUnpaidDuty = 0;
+    let totUnpaidFreight = 0;
+    let matchedCount = 0;
+
+    const bodyRows = filtered.map(({ item, matched }, idx) => {
+        if (matched) matchedCount++;
+        const calc = computeAuditStorage500PerDay(item.discharge_date);
+        const stVal = calc.cost > 0 ? calc.cost : (Number(item.storage_value) || 0);
+        const q1 = Number(item.qty1) || 0;
+        const df = getAuditItemDutyAndFreight(item);
+        totQty += q1;
+        totStorage += stVal;
+        totUnpaidDuty += df.dutyUnpaid;
+        totUnpaidFreight += df.freightUnpaid;
+        return [
+            String(idx + 1),
+            sanitize(item.project_name || '-'),
+            sanitize(item.id_code || '-'),
+            sanitize(item.order_numbers || '-'),
+            sanitize(item.client_name || '-'),
+            sanitize(item.phone || '-'),
+            matched ? 'CONFERIDO' : 'FALTA NO FISICO',
+            sanitize(item.discharge_date ? formatDateDisplay(item.discharge_date) : '-'),
+            String(q1),
+            sanitize(df.dutyLabel),
+            sanitize(df.freightLabel),
+            sanitize(formatMZN(stVal))
+        ];
+    });
+
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(13);
+    doc.setTextColor(15, 23, 42);
+    doc.text('AUDITORIA - CRUZAMENTO LISTAS IMPORTADAS VS ARMAZEM FISICO', 14, 14);
+    doc.setFont('helvetica', 'normal');
+    doc.setFontSize(8.2);
+    doc.setTextColor(100, 116, 139);
+    doc.text(
+        sanitize(`Emissao: ${dateStr} ${timeStr} | Total: ${filtered.length} | Conferidos: ${matchedCount} | Falta: ${filtered.length - matchedCount} | Duty Pend: ${formatMZN(totUnpaidDuty)} | Frete Pend: ${formatMZN(totUnpaidFreight)} | Armaz: ${formatMZN(totStorage)}`),
+        14,
+        19.5
+    );
+
+    doc.autoTable({
+        startY: 23,
+        margin: { left: 10, right: 10, bottom: 12 },
+        tableWidth: 277,
+        head: [['#', 'Proj', 'ID', 'Order(s)', 'Cliente', 'Celular', 'Cruzamento', 'Descarga', 'Qty', 'Duty', 'Frete', 'Armaz.']],
+        body: [
+            ...bodyRows,
+            [
+                { content: 'TOTAIS', colSpan: 8, styles: { halign: 'right', fontStyle: 'bold', fillColor: [240, 253, 250], textColor: [19, 78, 74] } },
+                { content: String(totQty), styles: { halign: 'center', fontStyle: 'bold', fillColor: [240, 253, 250], textColor: [19, 78, 74] } },
+                { content: sanitize(formatMZN(totUnpaidDuty)), styles: { halign: 'right', fontStyle: 'bold', fillColor: [240, 253, 250], textColor: totUnpaidDuty > 0 ? [185, 28, 28] : [21, 128, 61] } },
+                { content: sanitize(formatMZN(totUnpaidFreight)), styles: { halign: 'right', fontStyle: 'bold', fillColor: [240, 253, 250], textColor: totUnpaidFreight > 0 ? [185, 28, 28] : [21, 128, 61] } },
+                { content: sanitize(formatMZN(totStorage)), styles: { halign: 'right', fontStyle: 'bold', fillColor: [240, 253, 250], textColor: [19, 78, 74] } }
+            ]
+        ],
+        theme: 'grid',
+        styles: { font: 'helvetica', fontSize: 7.2, cellPadding: 1.8, textColor: [30, 41, 59], lineColor: [226, 232, 240], lineWidth: 0.2, valign: 'middle' },
+        headStyles: { fillColor: [15, 23, 42], textColor: [255, 255, 255], fontStyle: 'bold', fontSize: 7.2, halign: 'center' },
+        columnStyles: {
+            0: { halign: 'center', cellWidth: 7 },
+            1: { halign: 'center', fontStyle: 'bold', cellWidth: 16 },
+            2: { halign: 'center', fontStyle: 'bold', cellWidth: 22, overflow: 'ellipsize' },
+            3: { cellWidth: 26 },
+            4: { fontStyle: 'bold', cellWidth: 44 },
+            5: { halign: 'center', cellWidth: 22 },
+            6: { halign: 'center', fontStyle: 'bold', cellWidth: 28 },
+            7: { halign: 'center', cellWidth: 20 },
+            8: { halign: 'center', cellWidth: 11 },
+            9: { halign: 'right', fontStyle: 'bold', cellWidth: 27 },
+            10: { halign: 'right', fontStyle: 'bold', cellWidth: 27 },
+            11: { halign: 'right', fontStyle: 'bold', cellWidth: 27 }
+        }
+    });
+
+    doc.save(`Auditoria_Cruzamento_Sistema_vs_Fisico_${formatLocalYMD(now)}.pdf`);
+    toast('📄 PDF do Cruzamento Sistema vs Físico exportado!', 'success');
+}
+window.exportAuditSystemWarehousePDF = exportAuditSystemWarehousePDF;
 
 window.openVerifyClientProject = function(sheetId, folderId, projectName, clientSearch) {
     if (!state.confirm) state.confirm = {};

@@ -189,10 +189,10 @@
         <!-- Container do Modo Audite (Pesquisa Global em Todos os Projetos Gravados) -->
         <div id="confirm-audit-container" class="hidden px-4 space-y-4">
             <!-- Barra de Pesquisa e Filtros de Auditoria -->
-            <div class="bg-slate-50 border border-slate-200/80 p-4 rounded-2xl space-y-3">
-                <div class="flex flex-col lg:flex-row items-stretch lg:items-end gap-3">
+            <div class="bg-slate-50 border border-slate-200/80 p-3.5 rounded-2xl space-y-2.5">
+                <div class="flex flex-wrap items-end gap-2.5">
                     <!-- Pesquisa Global Multi-Campo -->
-                    <div class="flex-1 min-w-[260px]">
+                    <div class="flex-1 min-w-[240px]">
                         <label class="block text-[9px] font-black uppercase text-slate-400 mb-1">Pesquisa Global (Código ID, Order Number, Nome, Celular ou Projeto)</label>
                         <div class="relative">
                             <input type="text" id="input-audit-search" oninput="window.filterAuditClients(true)" placeholder="EX: 42, HF2-1234, JOÃO, 841234567, 652..." class="w-full h-9 pl-9 pr-3 bg-white border border-slate-200 rounded-xl font-bold text-[10px] uppercase outline-none focus:border-black transition-all shadow-2xs">
@@ -203,18 +203,18 @@
                     </div>
 
                     <!-- Filtro por Projeto -->
-                    <div class="w-full lg:w-44">
+                    <div class="w-36 shrink-0">
                         <label class="block text-[9px] font-black uppercase text-slate-400 mb-1">Projeto</label>
                         <select id="select-audit-project" onchange="window.filterAuditClients(true)" class="w-full h-9 bg-white border border-slate-200 rounded-xl px-2.5 text-[10px] font-bold uppercase outline-none focus:border-black transition-all cursor-pointer shadow-2xs">
-                            <option value="TODOS">TODOS OS PROJETOS</option>
+                            <option value="TODOS">TODOS</option>
                         </select>
                     </div>
 
                     <!-- Filtro por Status -->
-                    <div class="w-full lg:w-44">
+                    <div class="w-40 shrink-0">
                         <label class="block text-[9px] font-black uppercase text-slate-400 mb-1">Status</label>
                         <select id="select-audit-status" onchange="window.filterAuditClients(true)" class="w-full h-9 bg-white border border-slate-200 rounded-xl px-2.5 text-[10px] font-bold uppercase outline-none focus:border-black transition-all cursor-pointer shadow-2xs">
-                            <option value="TODOS" selected>TODOS OS STATUS</option>
+                            <option value="TODOS" selected>TODOS</option>
                             <option value="CONFIRMADO">✅ CONFIRMADO</option>
                             <option value="PENDENTE">⏳ PENDENTE</option>
                             <option value="PARCIAL">🟨 PARCIAL</option>
@@ -226,11 +226,11 @@
                     </div>
 
                     <!-- Ordenação -->
-                    <div class="w-full lg:w-36">
-                        <label class="block text-[9px] font-black uppercase text-slate-400 mb-1">Ordenar Projeto</label>
+                    <div class="w-32 shrink-0">
+                        <label class="block text-[9px] font-black uppercase text-slate-400 mb-1">Ordenar</label>
                         <select id="select-audit-sort" onchange="window.filterAuditClients(true)" class="w-full h-9 bg-white border border-slate-200 rounded-xl px-2.5 text-[10px] font-bold uppercase outline-none focus:border-black transition-all cursor-pointer shadow-2xs">
-                            <option value="desc" selected>Z → A (Recentes)</option>
-                            <option value="asc">A → Z (Antigos)</option>
+                            <option value="desc" selected>Z → A</option>
+                            <option value="asc">A → Z</option>
                         </select>
                     </div>
 
@@ -238,17 +238,33 @@
                     <button type="button" onclick="window.clearAuditFilters()" class="h-9 px-3 bg-white hover:bg-slate-100 border border-slate-200 text-slate-600 rounded-xl font-black text-[10px] uppercase tracking-wider transition-all cursor-pointer shrink-0 active:scale-95" title="Limpar filtros de auditoria">
                         Limpar
                     </button>
+                </div>
 
+                <!-- Linha de Botões de Ação da Auditoria -->
+                <div class="flex flex-wrap items-center justify-end gap-2 pt-2 border-t border-slate-200/70">
                     <!-- Registo Manual -->
-                    <button type="button" onclick="window.openManualAuditWarehouseModal()" class="h-9 px-3 bg-indigo-600 hover:bg-indigo-700 text-white rounded-xl font-black text-[10px] uppercase tracking-wider flex items-center gap-1.5 cursor-pointer transition-all shadow-xs active:scale-95 shrink-0 whitespace-nowrap" title="Registar manualmente carga antiga sem projeto no sistema">
+                    <button type="button" onclick="window.openManualAuditWarehouseModal()" class="h-9 px-3.5 bg-indigo-600 hover:bg-indigo-700 text-white rounded-xl font-black text-[10px] uppercase tracking-wider flex items-center gap-1.5 cursor-pointer transition-all shadow-xs active:scale-95 shrink-0 whitespace-nowrap" title="Registar manualmente carga antiga sem projeto no sistema">
                         <svg xmlns="http://www.w3.org/2000/svg" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><line x1="12" y1="5" x2="12" y2="19"></line><line x1="5" y1="12" x2="19" y2="12"></line></svg>
                         <span>Manual</span>
                     </button>
 
-                    <!-- Botão Mostrar / Ocultar Tabela Em Armazém -->
-                    <button type="button" id="btn-toggle-audit-warehouse" onclick="window.toggleAuditWarehouseTable()" class="h-9 px-3.5 bg-slate-900 hover:bg-black text-white rounded-xl font-black text-[10px] uppercase tracking-wider flex items-center gap-1.5 cursor-pointer transition-all shadow-xs active:scale-95 shrink-0 whitespace-nowrap" title="Mostrar ou ocultar a tabela Em Armazém">
+                    <!-- Importar Cargas em Armazém de Projetos Descarregados -->
+                    <button type="button" onclick="window.openImportAuditWarehouseModal()" class="h-9 px-3.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl font-black text-[10px] uppercase tracking-wider flex items-center gap-1.5 cursor-pointer transition-all shadow-xs active:scale-95 shrink-0 whitespace-nowrap" title="Importar em lote listas de projetos descarregados (para comparação com o Físico)">
+                        <svg xmlns="http://www.w3.org/2000/svg" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path><polyline points="7 10 12 15 17 10"></polyline><line x1="12" y1="15" x2="12" y2="3"></line></svg>
+                        <span>Importar</span>
+                    </button>
+
+                    <!-- Botão Mostrar / Ocultar Listas Importadas (Sistema) -->
+                    <button type="button" id="btn-toggle-audit-system-warehouse" onclick="window.toggleAuditSystemWarehouseTable()" class="h-9 px-3.5 bg-teal-700 hover:bg-teal-800 text-white rounded-xl font-black text-[10px] uppercase tracking-wider flex items-center gap-1.5 cursor-pointer transition-all shadow-xs active:scale-95 shrink-0 whitespace-nowrap" title="Mostrar ou ocultar as Listas Importadas do Sistema">
+                        <span>📋</span>
+                        <span id="label-toggle-audit-system-warehouse">Importados</span>
+                        <span id="badge-audit-system-warehouse-count" class="px-1.5 py-0.5 rounded-full bg-teal-500 text-white text-[9px] font-black leading-none">0</span>
+                    </button>
+
+                    <!-- Botão Mostrar / Ocultar Tabela Armazém Físico -->
+                    <button type="button" id="btn-toggle-audit-warehouse" onclick="window.toggleAuditWarehouseTable()" class="h-9 px-3.5 bg-slate-900 hover:bg-black text-white rounded-xl font-black text-[10px] uppercase tracking-wider flex items-center gap-1.5 cursor-pointer transition-all shadow-xs active:scale-95 shrink-0 whitespace-nowrap" title="Mostrar ou ocultar a tabela Armazém Físico">
                         <span>📦</span>
-                        <span id="label-toggle-audit-warehouse">Ver Em Armazém</span>
+                        <span id="label-toggle-audit-warehouse">Físico</span>
                         <span id="badge-audit-warehouse-count" class="px-1.5 py-0.5 rounded-full bg-indigo-500 text-white text-[9px] font-black leading-none">0</span>
                     </button>
                 </div>
@@ -317,15 +333,17 @@
                     <table class="w-full border-collapse text-left table-fixed" id="table-audit-warehouse">
                         <thead>
                             <tr class="bg-slate-50 text-[8.5px] font-black uppercase tracking-wider text-slate-500 border-b border-slate-200 select-none">
-                                <th class="py-2 px-2.5 w-[15%]">Projeto / ID / Order</th>
-                                <th class="py-2 px-2.5 w-[21%]">Cliente / Celular</th>
-                                <th class="py-2 px-2 w-[14%]">Status</th>
-                                <th class="py-2 px-2 w-[11%]">Descarga</th>
-                                <th class="py-2 px-1 text-center w-[7%]">Qty1</th>
-                                <th class="py-2 px-1 text-center w-[7%]">Qty2</th>
-                                <th class="py-2 px-1 text-center w-[7%]">Miss</th>
-                                <th class="py-2 px-2 text-right w-[11%]">Armazenagem</th>
-                                <th class="py-2 px-2 text-right w-[7%]">Ações</th>
+                                <th class="py-2 px-2 w-[13%]">Projeto / ID</th>
+                                <th class="py-2 px-2 w-[16%]">Cliente / Celular</th>
+                                <th class="py-2 px-1.5 w-[11%]">Status</th>
+                                <th class="py-2 px-1.5 w-[9%]">Descarga</th>
+                                <th class="py-2 px-1 text-center w-[5%]">Q1</th>
+                                <th class="py-2 px-1 text-center w-[5%]">Q2</th>
+                                <th class="py-2 px-1 text-center w-[5%]">Miss</th>
+                                <th class="py-2 px-1.5 text-right w-[10%]">Duty</th>
+                                <th class="py-2 px-1.5 text-right w-[10%]">Frete</th>
+                                <th class="py-2 px-1.5 text-right w-[10%]">Armaz.</th>
+                                <th class="py-2 px-1.5 text-right w-[6%]">Ações</th>
                             </tr>
                         </thead>
                         <tbody class="divide-y divide-slate-100 text-[10px]" id="tbody-audit-warehouse">
@@ -338,6 +356,74 @@
                 </div>
                 <div class="bg-indigo-50/50 border-t border-indigo-100 px-4 py-2.5 flex flex-wrap justify-between items-center gap-2 text-[9.5px] font-black uppercase text-indigo-900" id="audit-warehouse-summary">
                     <span>Em Armazém: 0 Clientes</span>
+                </div>
+            </div>
+
+            <!-- Tabela Listas Importadas do Sistema (audit_system_warehouse — Backend Separado para Cruzamento Físico vs Sistema) -->
+            <div id="audit-system-warehouse-card" class="hidden bg-white border-2 border-teal-200/80 rounded-2xl shadow-sm overflow-hidden">
+                <div class="bg-teal-50/70 border-b border-teal-100 px-4 py-2.5 flex flex-wrap items-center justify-between gap-2">
+                    <div class="flex items-center gap-2 flex-wrap">
+                        <span class="text-sm">📋</span>
+                        <h3 class="text-xs font-black uppercase tracking-wider text-teal-950">Listas Importadas (Sistema)</h3>
+                        <span class="w-2 h-2 rounded-full bg-emerald-500 animate-pulse" title="Sincronizado em tempo real com audit_system_warehouse"></span>
+                        <div class="flex items-center bg-white border border-teal-200 rounded-xl p-0.5 text-[8.5px] font-black uppercase ml-1">
+                            <button type="button" id="btn-sys-filter-all" onclick="window.setAuditSystemWarehouseFilter('ALL')" class="px-2 py-1 rounded-lg bg-teal-600 text-white cursor-pointer transition-all">Todos</button>
+                            <button type="button" id="btn-sys-filter-matched" onclick="window.setAuditSystemWarehouseFilter('MATCHED')" class="px-2 py-1 rounded-lg text-slate-600 hover:text-black cursor-pointer transition-all">✅ Conferidos</button>
+                            <button type="button" id="btn-sys-filter-missing" onclick="window.setAuditSystemWarehouseFilter('MISSING')" class="px-2 py-1 rounded-lg text-slate-600 hover:text-black cursor-pointer transition-all">⚠️ Falta no Físico</button>
+                        </div>
+                        <select id="select-audit-system-pay-filter" onchange="window.setAuditSystemPayFilter(this.value)" class="h-8 bg-white border border-teal-200 rounded-xl px-2.5 text-[9px] font-black uppercase text-teal-900 outline-none focus:border-teal-500 cursor-pointer" title="Filtrar por estado de pagamento de Duty e Frete">
+                            <option value="ALL">💰 Pagamento: Todos</option>
+                            <option value="BOTH_PAID">✅ Duty &amp; Frete Paid</option>
+                            <option value="DUTY_PAID">✅ Duty Paid</option>
+                            <option value="FREIGHT_PAID">✅ Frete Paid</option>
+                            <option value="ANY_UNPAID">❌ Com Pendentes</option>
+                        </select>
+                    </div>
+                    <div class="flex items-center gap-2">
+                        <div class="relative w-44">
+                            <input type="text" id="input-audit-system-warehouse-search" oninput="window.renderAuditSystemWarehouseTable(true)" placeholder="FILTRAR IMPORTADOS..." class="w-full h-8 pl-8 pr-3 bg-white border border-teal-200 rounded-xl font-bold text-[10px] uppercase outline-none focus:border-teal-500 transition-all">
+                            <span class="absolute left-2.5 top-1/2 -translate-y-1/2 text-teal-400">
+                                <svg xmlns="http://www.w3.org/2000/svg" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"></circle><line x1="21" y1="21" x2="16.65" y2="16.65"></line></svg>
+                            </span>
+                        </div>
+                        <button type="button" onclick="window.exportAuditSystemWarehousePDF()" class="h-8 px-2.5 bg-teal-600 hover:bg-teal-700 text-white rounded-xl font-black text-[9.5px] uppercase tracking-wider flex items-center gap-1 cursor-pointer transition-all shadow-xs active:scale-95 whitespace-nowrap" title="Exportar Listas Importadas / Cruzamento em PDF">
+                            <svg xmlns="http://www.w3.org/2000/svg" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path><polyline points="14 2 14 8 20 8"></polyline><line x1="12" y1="18" x2="12" y2="12"></line><polyline points="9 15 12 18 15 15"></polyline></svg>
+                            <span>PDF</span>
+                        </button>
+                        <button type="button" onclick="window.loadAuditSystemWarehouseItems(true)" class="h-8 w-8 bg-white hover:bg-teal-100 border border-teal-200 text-teal-700 rounded-xl flex items-center justify-center cursor-pointer transition-all active:scale-95" title="Atualizar Listas Importadas">
+                            <svg xmlns="http://www.w3.org/2000/svg" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="23 4 23 10 17 10"></polyline><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"></path></svg>
+                        </button>
+                        <button type="button" onclick="window.toggleAuditSystemWarehouseTable(false)" class="h-8 w-8 bg-white hover:bg-rose-50 border border-teal-200 hover:border-rose-200 text-slate-500 hover:text-rose-600 rounded-xl flex items-center justify-center cursor-pointer transition-all text-xs font-black" title="Ocultar tabela">
+                            ✕
+                        </button>
+                    </div>
+                </div>
+
+                <div class="w-full">
+                    <table class="w-full border-collapse text-left table-fixed" id="table-audit-system-warehouse">
+                        <thead>
+                            <tr class="bg-slate-50 text-[8.5px] font-black uppercase tracking-wider text-slate-500 border-b border-slate-200 select-none">
+                                <th class="py-2 px-2 w-[14%]">Projeto / ID</th>
+                                <th class="py-2 px-2 w-[19%]">Cliente / Celular</th>
+                                <th class="py-2 px-1.5 w-[13%]">Cruzamento</th>
+                                <th class="py-2 px-1.5 w-[9%]">Descarga</th>
+                                <th class="py-2 px-1 text-center w-[5%]">Qty</th>
+                                <th class="py-2 px-1.5 text-right w-[10%]">Duty</th>
+                                <th class="py-2 px-1.5 text-right w-[10%]">Frete</th>
+                                <th class="py-2 px-1.5 text-right w-[11%]">Armaz.</th>
+                                <th class="py-2 px-1.5 text-right w-[9%]">Ações</th>
+                            </tr>
+                        </thead>
+                        <tbody class="divide-y divide-slate-100 text-[10px]" id="tbody-audit-system-warehouse">
+                            <!-- Inserido dinamicamente via PocketBase -->
+                        </tbody>
+                    </table>
+                </div>
+                <div id="audit-system-warehouse-empty" class="py-10 text-center hidden">
+                    <p class="text-xs font-bold uppercase tracking-widest text-slate-400">Nenhuma lista importada ainda. Clique no botão verde "Importar" acima para trazer os projetos descarregados.</p>
+                </div>
+                <div class="bg-teal-50/50 border-t border-teal-100 px-4 py-2.5 flex flex-wrap justify-between items-center gap-2 text-[9.5px] font-black uppercase text-teal-900" id="audit-system-warehouse-summary">
+                    <span>Importados: 0 Clientes</span>
                 </div>
             </div>
         </div>
