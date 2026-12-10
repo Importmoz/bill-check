@@ -3397,52 +3397,64 @@ export async function deleteAuditWarehouseItem(id) {
 
 export async function syncAuditWarehouseItemFromClient({ sheetId, idCode = '', clientName = '', updates = {} }) {
     if (!sheetId || !updates || Object.keys(updates).length === 0) return;
-    try {
-        const key = buildAuditClientKey(sheetId, idCode, clientName);
-        let match = null;
+    const key = buildAuditClientKey(sheetId, idCode, clientName);
+    const safeSheet = String(sheetId).replace(/"/g, '\\"');
+    const norm = (v) => String(v || '').trim().toUpperCase();
+    const cleanUpdates = {};
+    Object.entries(updates).forEach(([k, v]) => {
+        if (v !== undefined) cleanUpdates[k] = v;
+    });
+    if (Object.keys(cleanUpdates).length === 0) return;
+
+    const syncCollection = async (collectionName, updaterFn) => {
         try {
-            match = await pb.collection('audit_warehouse_items').getFirstListItem(
-                `client_key = "${key.replace(/"/g, '\\"')}"`
-            );
-        } catch (_) {
-            // Fallback por sheet_id + id_code ou client_name
-            const safeSheet = String(sheetId).replace(/"/g, '\\"');
-            const list = await pb.collection('audit_warehouse_items').getFullList({
-                filter: `sheet_id = "${safeSheet}"`
-            });
-            const norm = (v) => String(v || '').trim().toUpperCase();
-            match = (list || []).find(r =>
-                (idCode && norm(r.id_code) === norm(idCode)) ||
-                (clientName && norm(r.client_name) === norm(clientName))
-            ) || null;
-        }
-        if (match) {
-            const cleanUpdates = {};
-            Object.entries(updates).forEach(([k, v]) => {
-                if (v !== undefined) cleanUpdates[k] = v;
-            });
-            if (Object.keys(cleanUpdates).length > 0) {
-                await updateAuditWarehouseItem(match.id, cleanUpdates);
+            let match = null;
+            try {
+                match = await pb.collection(collectionName).getFirstListItem(
+                    `client_key = "${key.replace(/"/g, '\\"')}"`
+                );
+            } catch (_) {
+                const list = await pb.collection(collectionName).getFullList({
+                    filter: `sheet_id = "${safeSheet}"`
+                });
+                match = (list || []).find(r =>
+                    (idCode && norm(r.id_code) === norm(idCode)) ||
+                    (clientName && norm(r.client_name) === norm(clientName))
+                ) || null;
             }
+            if (match) {
+                await updaterFn(match.id, cleanUpdates);
+            }
+        } catch (err) {
+            console.warn(`[AUDIT-SYNC][${collectionName}] Aviso ao sincronizar:`, err.message);
         }
-    } catch (err) {
-        console.warn('[AUDIT-WH-SYNC] Aviso ao sincronizar item de auditoria:', err.message);
-    }
+    };
+
+    await Promise.all([
+        syncCollection('audit_warehouse_items', updateAuditWarehouseItem),
+        syncCollection('audit_system_warehouse', updateAuditSystemWarehouseItem)
+    ]);
 }
 
 export async function syncAuditWarehouseDischargeDate(sheetId, dischargeDate) {
     if (!sheetId) return;
-    try {
-        const safeSheet = String(sheetId).replace(/"/g, '\\"');
-        const list = await pb.collection('audit_warehouse_items').getFullList({
-            filter: `sheet_id = "${safeSheet}"`
-        });
-        for (const item of (list || [])) {
-            await updateAuditWarehouseItem(item.id, { discharge_date: dischargeDate || '' });
+    const safeSheet = String(sheetId).replace(/"/g, '\\"');
+    const syncCol = async (collectionName, updaterFn) => {
+        try {
+            const list = await pb.collection(collectionName).getFullList({
+                filter: `sheet_id = "${safeSheet}"`
+            });
+            for (const item of (list || [])) {
+                await updaterFn(item.id, { discharge_date: dischargeDate || '' });
+            }
+        } catch (err) {
+            console.warn(`[AUDIT-SYNC][${collectionName}] Aviso ao sincronizar data de descarga:`, err.message);
         }
-    } catch (err) {
-        console.warn('[AUDIT-WH-SYNC] Aviso ao sincronizar data de descarga:', err.message);
-    }
+    };
+    await Promise.all([
+        syncCol('audit_warehouse_items', updateAuditWarehouseItem),
+        syncCol('audit_system_warehouse', updateAuditSystemWarehouseItem)
+    ]);
 }
 
 export async function subscribeAuditWarehouseEvents(callback) {
@@ -3540,6 +3552,30 @@ export async function unsubscribeAuditSystemWarehouseEvents() {
             }
         } catch (_) {}
         auditSystemWarehouseUnsubscribe = null;
+    }
+}
+
+let confirmProjectsRealtimeUnsubscribe = null;
+
+export async function subscribeConfirmProjectsRealtime(callback) {
+    await unsubscribeConfirmProjectsRealtime();
+    try {
+        confirmProjectsRealtimeUnsubscribe = await pb.collection('confirm_projects').subscribe('*', function (e) {
+            callback(e);
+        });
+    } catch (err) {
+        console.warn('[PROJECTS-SSE] Erro ao subscrever confirm_projects em tempo real:', err.message);
+    }
+}
+
+export async function unsubscribeConfirmProjectsRealtime() {
+    if (confirmProjectsRealtimeUnsubscribe) {
+        try {
+            if (typeof confirmProjectsRealtimeUnsubscribe === 'function') {
+                await confirmProjectsRealtimeUnsubscribe();
+            }
+        } catch (_) {}
+        confirmProjectsRealtimeUnsubscribe = null;
     }
 }
 
@@ -3737,4 +3773,70 @@ export async function unsubscribeEtaEvents() {
             console.error("[SSE-ETA][ERRO] Erro ao cancelar subscrição ETA:", err);
         }
     }
+}
+
+/**
+ * Sincroniza uma lista de projetos CONFIRM diretamente do Google Sheets para o PocketBase
+ * (usado no botão Atualizar das Listas Importadas em Audite para refletir alterações feitas diretamente no GSheet).
+ */
+export async function syncConfirmProjectsFromGSheet(projects = [], onProgress = null) {
+    const valid = (projects || []).filter(p => p && p.id && p.sheetId && p.has_pending_sync !== true);
+    const total = valid.length;
+    let done = 0;
+    let updatedSheets = 0;
+    let failed = 0;
+    const BATCH_SIZE = 4;
+
+    for (let i = 0; i < valid.length; i += BATCH_SIZE) {
+        const batch = valid.slice(i, i + BATCH_SIZE);
+        await Promise.all(batch.map(async (proj) => {
+            try {
+                const res = await fetch('/api/google/sheet/read', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ spreadsheetId: proj.sheetId, range: 'A1:AZ1000' })
+                });
+                if (!res.ok) {
+                    failed++;
+                    return;
+                }
+                const data = await res.json();
+                const nextValues = data.values || [];
+                const nextNotes = data.notes || [];
+                const nextRange = data.range || proj.sheet_data?.range || 'Sheet1!A1:AZ1000';
+
+                const prevValues = proj.sheet_data?.values || (Array.isArray(proj.sheet_data) ? proj.sheet_data : []);
+                const prevNotes = proj.sheet_data?.notes || [];
+                const changed =
+                    JSON.stringify(prevValues) !== JSON.stringify(nextValues) ||
+                    JSON.stringify(prevNotes) !== JSON.stringify(nextNotes);
+
+                const nextSheetData = { values: nextValues, notes: nextNotes, range: nextRange };
+                proj.sheet_data = nextSheetData;
+
+                if (changed || !proj.last_sync) {
+                    try {
+                        await pb.collection('confirm_projects').update(proj.id, {
+                            sheet_data: nextSheetData,
+                            last_sync: new Date().toISOString(),
+                            has_pending_sync: false
+                        });
+                        updatedSheets++;
+                    } catch (pbErr) {
+                        console.warn(`[AUDIT-GSHEET-SYNC] Falha ao gravar snapshot PB (${proj.name}):`, pbErr);
+                    }
+                }
+            } catch (err) {
+                failed++;
+                console.warn(`[AUDIT-GSHEET-SYNC] Erro ao ler GSheet (${proj.name}):`, err);
+            } finally {
+                done++;
+                if (typeof onProgress === 'function') {
+                    try { onProgress(done, total, proj.name || proj.sheetId); } catch (_) {}
+                }
+            }
+        }));
+    }
+
+    return { total, updatedSheets, failed };
 }

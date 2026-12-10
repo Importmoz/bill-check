@@ -2,7 +2,7 @@
  * Módulo de Interface e UI para Bill Check
  */
 import { formatMZN, formatDateDisplay } from './utils.js';
-import { state, pb, emitConfirmEvent, subscribeConfirmEvents, unsubscribeConfirmEvents, unsubscribeBankEvents, getSettingsUsers, uploadBankStatement, saveBankIncome, listBankIncomes, searchPayments, markPaymentReconciled, unallocatePayment, logConfirmAudit, getClientAuditLogs, readGSheet, updateGSheet, updateGSheetBatch, updateGSheetNote, insertGSheetColumn, syncPendingChangesToGSheet, debouncedSyncToPocketBase, getPaymentsByAllocatedTo, getPaymentsByAllocatedPrefix, getPaymentsByMasterRef, listGDriveFiles, saveQuote, deleteQuote, listQuotes, searchPauta, saveQuoteClient, getQuoteClient, getAllClients, getConfirmClientProfile, saveConfirmClientProfile, buildSearchFilter, buildAuditClientKey, listAuditWarehouseItems, createAuditWarehouseItem, updateAuditWarehouseItem, deleteAuditWarehouseItem, syncAuditWarehouseItemFromClient, syncAuditWarehouseDischargeDate, subscribeAuditWarehouseEvents, listAuditSystemWarehouseItems, createAuditSystemWarehouseItem, updateAuditSystemWarehouseItem, deleteAuditSystemWarehouseItem, subscribeAuditSystemWarehouseEvents } from './api.js';
+import { state, pb, emitConfirmEvent, subscribeConfirmEvents, unsubscribeConfirmEvents, unsubscribeBankEvents, getSettingsUsers, uploadBankStatement, saveBankIncome, listBankIncomes, searchPayments, markPaymentReconciled, unallocatePayment, logConfirmAudit, getClientAuditLogs, readGSheet, updateGSheet, updateGSheetBatch, updateGSheetNote, insertGSheetColumn, syncPendingChangesToGSheet, debouncedSyncToPocketBase, getPaymentsByAllocatedTo, getPaymentsByAllocatedPrefix, getPaymentsByMasterRef, listGDriveFiles, saveQuote, deleteQuote, listQuotes, searchPauta, saveQuoteClient, getQuoteClient, getAllClients, getConfirmClientProfile, saveConfirmClientProfile, buildSearchFilter, getConfirmProjects, buildAuditClientKey, listAuditWarehouseItems, createAuditWarehouseItem, updateAuditWarehouseItem, deleteAuditWarehouseItem, syncAuditWarehouseItemFromClient, syncAuditWarehouseDischargeDate, subscribeAuditWarehouseEvents, listAuditSystemWarehouseItems, createAuditSystemWarehouseItem, updateAuditSystemWarehouseItem, deleteAuditSystemWarehouseItem, subscribeAuditSystemWarehouseEvents, subscribeConfirmProjectsRealtime, syncConfirmProjectsFromGSheet } from './api.js';
 import { cleanHeaderString, findWarehouseCol, formatLocalYMD, parseWarehouseDate, hasValidDischargeDate, formatFeeSheetStatus, parseStorageInfo, calculateClientStorage, parseDespachoCopyInfo, calculateClientDespachoCopy } from './warehouseStorage.js?v=20261112_01';
 
 const DESPACHO_DEFAULT_PRICE_KEY = 'despacho_copy_default_price';
@@ -19147,16 +19147,55 @@ export async function initAuditSystemWarehouseRealtime() {
         renderAuditSystemWarehouseTable(false);
         renderAuditWarehouseTable(false);
     });
+
+    // Subscrever também alterações nos projetos (sheet_data, dischargeDate) para atualizar Duty/Frete/Status/Entregas em tempo real!
+    await subscribeConfirmProjectsRealtime((e) => {
+        if (!e || !e.record) return;
+        if (!state.confirm) state.confirm = {};
+        const projects = Array.isArray(state.confirm.projects) ? [...state.confirm.projects] : [];
+        const pRec = {
+            ...e.record,
+            sheetId: e.record.sheetId || e.record.sheet_id || '',
+            folderId: e.record.folderId || e.record.folder_id || '',
+            dischargeDate: e.record.dischargeDate || e.record.discharge_date || ''
+        };
+        const idx = projects.findIndex(p => p.id === pRec.id);
+        if (e.action === 'delete') {
+            if (idx !== -1) projects.splice(idx, 1);
+        } else if (idx !== -1) {
+            projects[idx] = { ...projects[idx], ...pRec };
+        } else {
+            projects.unshift(pRec);
+        }
+        state.confirm.projects = projects;
+        state.confirm.allClientsCache = null;
+        state.confirm.allClients = getAllProjectsClients();
+
+        const auditTab = document.getElementById('confirm-audit-container');
+        if (auditTab && !auditTab.classList.contains('hidden')) {
+            renderAuditSystemWarehouseTable(false);
+            renderAuditWarehouseTable(false);
+            filterAuditClients(false);
+        }
+    });
 }
 
 export async function loadAuditWarehouseItems(showFeedback = false) {
-    if (showFeedback) setLoader(true, 'A atualizar Armazém Físico...');
+    if (showFeedback) setLoader(true, 'A atualizar Armazém Físico e projetos...');
     try {
+        if (showFeedback) {
+            const freshProjects = await getConfirmProjects();
+            if (Array.isArray(freshProjects) && freshProjects.length > 0) {
+                state.confirm.projects = freshProjects;
+                state.confirm.allClientsCache = null;
+                state.confirm.allClients = getAllProjectsClients();
+            }
+        }
         await listAuditWarehouseItems();
         renderAuditWarehouseTable(false);
         renderAuditSystemWarehouseTable(false);
         if (showFeedback) {
-            toast('Tabela Armazém Físico atualizada!', 'success');
+            toast('✅ Armazém Físico atualizado com os dados mais recentes!', 'success');
         }
     } finally {
         if (showFeedback) setLoader(false);
@@ -19165,13 +19204,203 @@ export async function loadAuditWarehouseItems(showFeedback = false) {
 window.loadAuditWarehouseItems = loadAuditWarehouseItems;
 
 export async function loadAuditSystemWarehouseItems(showFeedback = false) {
-    if (showFeedback) setLoader(true, 'A atualizar Listas Importadas...');
+    if (showFeedback) setLoader(true, 'A sincronizar Listas Importadas com o Google Sheets...');
     try {
-        await listAuditSystemWarehouseItems();
+        let syncedUpdates = 0;
+        let newlyAdded = 0;
+        let gsheetRes = { total: 0, updatedSheets: 0, failed: 0 };
+
+        const [sysItems, physItems] = await Promise.all([
+            listAuditSystemWarehouseItems(),
+            showFeedback ? listAuditWarehouseItems() : Promise.resolve(state.confirm?.auditWarehouseItems || [])
+        ]);
+
+        if (showFeedback) {
+            // 1. Buscar projetos mais recentes do PocketBase
+            const freshProjects = await getConfirmProjects();
+            if (Array.isArray(freshProjects) && freshProjects.length > 0) {
+                state.confirm.projects = freshProjects;
+            }
+
+            // 2. Ler diretamente do Google Sheets os projetos presentes nas Listas Importadas (e Físico)
+            const sheetIdSet = new Set();
+            const projIdSet = new Set();
+            (sysItems || []).forEach(it => {
+                if (it.sheet_id) sheetIdSet.add(it.sheet_id);
+                if (it.project) projIdSet.add(it.project);
+            });
+            (physItems || []).forEach(it => {
+                if (it.sheet_id) sheetIdSet.add(it.sheet_id);
+                if (it.project) projIdSet.add(it.project);
+            });
+
+            const projectsToSync = (state.confirm.projects || []).filter(p =>
+                p && p.sheetId && (sheetIdSet.has(p.sheetId) || projIdSet.has(p.id))
+            );
+
+            if (projectsToSync.length > 0) {
+                setLoader(true, `A ler Google Sheets (0/${projectsToSync.length})...`);
+                gsheetRes = await syncConfirmProjectsFromGSheet(projectsToSync, (done, total, projName) => {
+                    setLoader(true, `A ler Google Sheets ${done}/${total} (${projName})...`);
+                });
+            }
+
+            // 3. Reconstruir índice de clientes com os dados mais recentes do GSheet + PocketBase
+            state.confirm.allClientsCache = null;
+            state.confirm.allClients = getAllProjectsClients();
+
+            // 4. Sincronizar mudanças (nome, telefone, ordens, duty, frete, qty, descarga, entregue) para audit_system_warehouse e físico
+            if (Array.isArray(sysItems) && sysItems.length > 0) {
+                setLoader(true, 'A atualizar registos importados...');
+                const allClients = state.confirm.allClients || getAllProjectsClients();
+                const norm = (v) => String(v || '').trim().toUpperCase();
+                const splitOrders = (v) => String(v || '').split(/[,\s;/]+/).map(s => s.trim().toUpperCase()).filter(s => s.length >= 4);
+
+                const findClientMatch = (item) => {
+                    if (!item.sheet_id) return null;
+                    const sameProj = allClients.filter(c => c.sheetId === item.sheet_id);
+                    if (item.id_code) {
+                        const byId = sameProj.find(c => norm(c.idCode) === norm(item.id_code));
+                        if (byId) return byId;
+                    }
+                    if (item.client_name) {
+                        const byName = sameProj.find(c => norm(c.name) === norm(item.client_name));
+                        if (byName) return byName;
+                    }
+                    const itemOrders = splitOrders(item.order_numbers);
+                    if (itemOrders.length > 0) {
+                        const byOrder = sameProj.find(c => {
+                            const cOrders = splitOrders((c.orderNumbers || []).join(', '));
+                            return itemOrders.some(o => cOrders.includes(o));
+                        });
+                        if (byOrder) return byOrder;
+                    }
+                    return null;
+                };
+
+                for (const item of sysItems) {
+                    const matched = findClientMatch(item);
+                    if (!matched) continue;
+
+                    const nextIdCode = matched.idCode || item.id_code || '';
+                    const nextName = matched.name || item.client_name || '';
+                    const nextPhone = matched.phone || item.phone || '';
+                    const nextOrders = Array.isArray(matched.orderNumbers) && matched.orderNumbers.length > 0
+                        ? matched.orderNumbers.join(', ')
+                        : (item.order_numbers || '');
+                    const nextStatus = matched.isDelivered ? 'FORA DO ARMAZÉM' : 'NO ARMAZÉM';
+                    const nextDischarge = matched.dischargeDate || item.discharge_date || '';
+                    const nextDuty = Number(matched.duty) || 0;
+                    const nextPaid = Number(matched.paid) || 0;
+                    const nextBalance = Number(matched.balance) || 0;
+                    const nextQty1 = matched.dischargedQty > 0 ? matched.dischargedQty : (matched.packages || Number(item.qty1) || 0);
+                    const autoSt = computeAuditStorage500PerDay(nextDischarge);
+                    const nextStorage = autoSt.cost > 0 ? autoSt.cost : (Number(item.storage_value) || 0);
+
+                    const changed =
+                        String(item.id_code || '') !== String(nextIdCode) ||
+                        String(item.client_name || '') !== String(nextName) ||
+                        String(item.phone || '') !== String(nextPhone) ||
+                        String(item.order_numbers || '') !== String(nextOrders) ||
+                        String(item.status || '').toUpperCase() !== nextStatus ||
+                        String(item.discharge_date || '') !== String(nextDischarge) ||
+                        Math.abs((Number(item.duty_amount) || 0) - nextDuty) > 0.5 ||
+                        Math.abs((Number(item.paid_amount) || 0) - nextPaid) > 0.5 ||
+                        Math.abs((Number(item.balance_amount) || 0) - nextBalance) > 0.5 ||
+                        Number(item.qty1 || 0) !== nextQty1;
+
+                    if (changed) {
+                        try {
+                            await updateAuditSystemWarehouseItem(item.id, {
+                                id_code: nextIdCode,
+                                client_name: nextName,
+                                phone: nextPhone,
+                                order_numbers: nextOrders,
+                                status: nextStatus,
+                                discharge_date: nextDischarge,
+                                duty_amount: nextDuty,
+                                paid_amount: nextPaid,
+                                balance_amount: nextBalance,
+                                qty1: nextQty1,
+                                storage_value: nextStorage
+                            });
+                            syncedUpdates++;
+                        } catch (_) {}
+                    }
+                }
+
+                // 5. Detetar e adicionar novos clientes (não entregues) nos projetos já importados (ex.: corrigidos/reativados no GSheet)
+                const importedSheetIds = new Set((sysItems || []).map(it => it.sheet_id).filter(Boolean));
+                const importedProjIds = new Set((sysItems || []).map(it => it.project).filter(Boolean));
+                const existingKeys = new Set((sysItems || []).map(it => it.client_key).filter(Boolean));
+                const existingSheetIdCode = new Set((sysItems || []).filter(it => it.sheet_id && it.id_code).map(it => `${it.sheet_id}::${norm(it.id_code)}`));
+                const existingSheetName = new Set((sysItems || []).filter(it => it.sheet_id && it.client_name).map(it => `${it.sheet_id}::${norm(it.client_name)}`));
+
+                const newlyEligible = allClients.filter(c => {
+                    if (c.isDelivered) return false;
+                    if (!importedSheetIds.has(c.sheetId) && !importedProjIds.has(c.projectId)) return false;
+                    const cKey = buildAuditClientKey(c.sheetId, c.idCode, c.name);
+                    if (existingKeys.has(cKey)) return false;
+                    if (c.idCode && existingSheetIdCode.has(`${c.sheetId}::${norm(c.idCode)}`)) return false;
+                    if (c.name && existingSheetName.has(`${c.sheetId}::${norm(c.name)}`)) return false;
+                    return true;
+                });
+
+                for (const c of newlyEligible) {
+                    const cKey = buildAuditClientKey(c.sheetId, c.idCode, c.name);
+                    const projRec = (state.confirm.projects || []).find(p => p.id === c.projectId || p.sheetId === c.sheetId);
+                    const dDate = c.dischargeDate || projRec?.dischargeDate || projRec?.discharge_date || '';
+                    const autoSt = computeAuditStorage500PerDay(dDate);
+                    const qty1Val = c.dischargedQty > 0 ? c.dischargedQty : (c.packages || 0);
+                    try {
+                        await createAuditSystemWarehouseItem({
+                            project: c.projectId || projRec?.id || null,
+                            project_name: c.projectName || projRec?.name || '',
+                            sheet_id: c.sheetId || projRec?.sheetId || '',
+                            client_key: cKey,
+                            id_code: c.idCode || '',
+                            order_numbers: (c.orderNumbers || []).join(', '),
+                            client_name: c.name || '',
+                            phone: c.phone || '',
+                            cargo_description: (c.descriptions || []).join('; '),
+                            duty_amount: Number(c.duty) || 0,
+                            paid_amount: Number(c.paid) || 0,
+                            balance_amount: Number(c.balance) || 0,
+                            status: 'NO ARMAZÉM',
+                            discharge_date: dDate,
+                            qty1: qty1Val,
+                            qty2: qty1Val,
+                            missing: 0,
+                            storage_value: autoSt.cost > 0 ? autoSt.cost : 0,
+                            notes: 'Sincronizado automaticamente do GSheet'
+                        });
+                        existingKeys.add(cKey);
+                        if (c.idCode) existingSheetIdCode.add(`${c.sheetId}::${norm(c.idCode)}`);
+                        if (c.name) existingSheetName.add(`${c.sheetId}::${norm(c.name)}`);
+                        newlyAdded++;
+                    } catch (addErr) {
+                        console.warn('[AUDIT-SYS-SYNC] Erro ao adicionar novo cliente do GSheet:', c.name, addErr);
+                    }
+                }
+
+                if (syncedUpdates > 0 || newlyAdded > 0) {
+                    await listAuditSystemWarehouseItems();
+                }
+            }
+        }
+
         renderAuditSystemWarehouseTable(false);
         renderAuditWarehouseTable(false);
+        filterAuditClients(false);
         if (showFeedback) {
-            toast('Listas Importadas (Sistema) atualizadas!', 'success');
+            const parts = [];
+            if (gsheetRes.updatedSheets > 0) parts.push(`${gsheetRes.updatedSheets} GSheet(s) atualizado(s)`);
+            if (newlyAdded > 0) parts.push(`${newlyAdded} novo(s) cliente(s) adicionado(s)`);
+            if (syncedUpdates > 0) parts.push(`${syncedUpdates} registo(s) atualizado(s)`);
+            const msg = parts.length > 0
+                ? `✅ Sincronizado com Google Sheets: ${parts.join(' • ')}!`
+                : `✅ ${gsheetRes.total} GSheet(s) verificado(s) — Listas Importadas já estão 100% atualizadas!`;
+            toast(msg, 'success');
         }
     } finally {
         if (showFeedback) setLoader(false);
@@ -20277,6 +20506,10 @@ export async function openImportAuditWarehouseModal() {
     if (!state.confirm) state.confirm = {};
     setLoader(true, 'A verificar projetos descarregados...');
     try {
+        const freshProjects = await getConfirmProjects();
+        if (Array.isArray(freshProjects) && freshProjects.length > 0) {
+            state.confirm.projects = freshProjects;
+        }
         state.confirm.allClientsCache = null;
         const allClients = getAllProjectsClients();
         state.confirm.allClients = allClients;
@@ -20759,9 +20992,14 @@ export function renderAuditSystemWarehouseTable(resetPage = false) {
             ? `<span class="inline-flex items-center px-1.5 py-0.5 rounded bg-emerald-100 text-emerald-800 border border-emerald-200 text-[8.5px] font-black uppercase">PAID</span>`
             : `<span class="font-black text-rose-700 text-[9.5px] whitespace-nowrap">${df.freightLabel}</span>`;
 
-        const crossHtml = matched
+        const isSysDelivered = String(item.status || '').toUpperCase() === 'FORA DO ARMAZÉM';
+        const deliveredBadgeHtml = isSysDelivered
+            ? `<div class="mt-0.5"><span class="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded bg-slate-100 text-slate-600 border border-slate-200 text-[7.5px] font-black uppercase" title="Cliente já marcado como entregue no sistema/GSheet">✓ Entregue</span></div>`
+            : '';
+
+        const crossHtml = (matched
             ? `<span class="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-lg bg-emerald-100 text-emerald-800 border border-emerald-200 text-[8px] font-black uppercase" title="Encontrado no Armazém Físico (Qty1: ${phys.qty1 || 0} / Qty2: ${phys.qty2 || 0})">✅ Conferido</span>`
-            : `<span class="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-lg bg-rose-100 text-rose-700 border border-rose-200 text-[8px] font-black uppercase" title="Consta na lista importada mas ainda não foi confirmado no Armazém Físico">⚠️ Falta Físico</span>`;
+            : `<span class="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-lg bg-rose-100 text-rose-700 border border-rose-200 text-[8px] font-black uppercase" title="Consta na lista importada mas ainda não foi confirmado no Armazém Físico">⚠️ Falta Físico</span>`) + deliveredBadgeHtml;
 
         const safeProj = String(item.project_name || '').replace(/'/g, "\\'");
         const safeClient = String(item.id_code || item.client_name || '').replace(/'/g, "\\'");
