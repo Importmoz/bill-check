@@ -4,7 +4,7 @@
 import { initializeApp } from './init.js';
 import * as api from './api.js';
 import * as ui from './ui.js?v=20261210_03';
-import * as etaUi from './etaUi.js?v=20261113_01';
+import * as etaUi from './etaUi.js?v=20261214_02';
 import * as queueUi from './queueUi.js?v=20261207_01';
 import * as projectAssignmentUi from './projectAssignmentUi.js?v=20261207_24';
 import * as utils from './utils.js';
@@ -3921,6 +3921,8 @@ window.quickUpdateEtaStatus = () => etaUi.quickUpdateEtaStatus(ui);
 window.openEtaDiagnosticsModal = () => etaUi.openEtaDiagnosticsModal();
 window.closeEtaDiagnosticsModal = () => etaUi.closeEtaDiagnosticsModal();
 window.runEtaDiagnostics = () => etaUi.runEtaDiagnostics();
+window.syncAllEtaNow = () => etaUi.syncAllEtaNow(ui);
+window.syncSingleEtaNow = (id) => etaUi.syncSingleEtaNow(id, ui);
 
 window.showQuoteDashboard = showQuoteDashboard;
 window.showQuoteForm = showQuoteForm;

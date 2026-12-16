@@ -3735,6 +3735,34 @@ export async function checkEtaHealth() {
     };
 }
 
+export async function getEtaSyncStatus() {
+    const res = await fetch('/api/eta/sync/status');
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.error || 'Erro ao verificar estado da sincronização ETA.');
+    return data;
+}
+
+export async function syncAllEtaRecords(force = true) {
+    const res = await fetch('/api/eta/sync', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ force })
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.error || 'Erro ao sincronizar cargas ETA via Apify.');
+    return data;
+}
+
+export async function syncSingleEtaRecordApi(id) {
+    const res = await fetch(`/api/eta/sync/${encodeURIComponent(id)}`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' }
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.error || 'Erro ao consultar tracking na Apify.');
+    return data;
+}
+
 let etaUnsubscribe = null;
 
 export async function subscribeEtaEvents(callback) {

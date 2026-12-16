@@ -7,6 +7,7 @@ export const ETA_AGENT_OPTIONS = [
     'SHARAF',
     'MESSINA',
     'CMA CGM',
+    'ESL',
     'BOLLORE',
     'MSC MOÇAMBIQUE',
     'PIL MOÇAMBIQUE',
@@ -118,12 +119,22 @@ export function parseEtaStatus(rawStatus) {
             return { actualStatus: rawStatus, changesStatus: [], dataStatus: '', own: 'No own' };
         }
     }
-    return {
+    const out = {
         actualStatus: rawStatus.actualStatus || 'Aguarda Chegada',
         changesStatus: Array.isArray(rawStatus.changesStatus) ? rawStatus.changesStatus : [],
         dataStatus: rawStatus.dataStatus || '',
         own: rawStatus.own || 'No own'
     };
+    if (rawStatus.tracking && typeof rawStatus.tracking === 'object') {
+        out.tracking = { ...rawStatus.tracking };
+    }
+    return out;
+}
+
+export function isEtaAgentAutoSyncSupported(agente) {
+    const ag = String(agente || '').trim();
+    if (!ag) return false;
+    return /\bPIL\b|\bCMA\b|CMA\s*CGM|\bESL\b|EMIRATES\s*SHIPPING/i.test(ag);
 }
 
 export function getEtaStatusStyle(statusText) {
@@ -272,13 +283,22 @@ export function buildUpdateEtaPayload(existingRecord, updates, username = '', no
         });
     }
 
+    const nextStatusObj = {
+        actualStatus: nextStatusText,
+        changesStatus: changes,
+        dataStatus: nextStatusText !== currentStatus.actualStatus ? dateStamp : (currentStatus.dataStatus || dateStamp),
+        own: currentStatus.own || 'No own'
+    };
+    if (currentStatus.tracking && typeof currentStatus.tracking === 'object') {
+        const stillInTransit = AWAITING_STATUS_SET.has(nextStatusText.toLowerCase());
+        nextStatusObj.tracking = {
+            ...currentStatus.tracking,
+            arrivedAlert: stillInTransit ? Boolean(currentStatus.tracking.arrivedAlert) : false
+        };
+    }
+
     const nextPayload = {
-        status: {
-            actualStatus: nextStatusText,
-            changesStatus: changes,
-            dataStatus: nextStatusText !== currentStatus.actualStatus ? dateStamp : (currentStatus.dataStatus || dateStamp),
-            own: currentStatus.own || 'No own'
-        }
+        status: nextStatusObj
     };
 
     if (updates.referencia !== undefined) nextPayload.referencia = String(updates.referencia).trim();
@@ -388,8 +408,10 @@ export function computeEtaStats(records = [], todayRef = new Date()) {
 
 export function sortEtaRecords(records = []) {
     return [...(Array.isArray(records) ? records : [])].sort((a, b) => {
-        const da = extractEtaYMD(a?.etachegada) || '9999-99-99';
-        const db = extractEtaYMD(b?.etachegada) || '9999-99-99';
+        const stA = String(parseEtaStatus(a?.status).actualStatus || '').trim().toLowerCase();
+        const stB = String(parseEtaStatus(b?.status).actualStatus || '').trim().toLowerCase();
+        const da = (stA === 'sem previsão' ? '' : extractEtaYMD(a?.etachegada)) || '9999-99-99';
+        const db = (stB === 'sem previsão' ? '' : extractEtaYMD(b?.etachegada)) || '9999-99-99';
         const dateCmp = da.localeCompare(db);
         if (dateCmp !== 0) return dateCmp;
         const refA = String(a?.referencia || '').trim();

@@ -3,6 +3,11 @@ const https = require('https');
 const http = require('http');
 const { URL } = require('url');
 const fetch = require('node-fetch');
+const {
+  syncSingleEtaRecord,
+  syncAllTransitEtaRecords,
+  getEtaSyncStatus
+} = require('../services/etaSyncService');
 
 const router = express.Router();
 
@@ -51,12 +56,21 @@ function normalizeStatusField(rawStatus) {
       return { actualStatus: rawStatus, changesStatus: [], dataStatus: '', own: 'No own' };
     }
   }
-  return {
-    actualStatus: rawStatus.actualStatus || 'Aguarda Chegada',
+  const actualStatus = rawStatus.actualStatus || 'Aguarda Chegada';
+  const out = {
+    actualStatus,
     changesStatus: Array.isArray(rawStatus.changesStatus) ? rawStatus.changesStatus : [],
     dataStatus: rawStatus.dataStatus || '',
     own: rawStatus.own || 'No own'
   };
+  if (rawStatus.tracking && typeof rawStatus.tracking === 'object') {
+    const inTransit = ['sem previsão', 'aguarda chegada', 'aguarda navio atracado'].includes(String(actualStatus).trim().toLowerCase());
+    out.tracking = {
+      ...rawStatus.tracking,
+      arrivedAlert: inTransit ? Boolean(rawStatus.tracking.arrivedAlert) : false
+    };
+  }
+  return out;
 }
 
 function normalizeRecord(item) {
@@ -303,6 +317,41 @@ router.get('/files/:id/:filename', async (req, res) => {
   } catch (err) {
     console.error('[ETA FILE PROXY ERROR]', err.message);
     res.status(502).send('Erro ao obter imagem.');
+  }
+});
+
+// GET /api/eta/sync/status - Estado da integração Apify, providers ativos e última sincronização
+router.get('/sync/status', (req, res) => {
+  res.json(getEtaSyncStatus());
+});
+
+// POST /api/eta/sync - Sincronização em lote de todas as cargas em trânsito com suporte Apify
+router.post('/sync', async (req, res) => {
+  try {
+    // Por padrão force=false para respeitar a proteção de créditos (não re-consultar o que já foi sincronizado hoje)
+    const force = req.body?.force === true;
+    const result = await syncAllTransitEtaRecords({ force, trigger: 'manual' });
+    res.json(result);
+  } catch (err) {
+    console.error('[ETA SYNC ALL ERROR]', err.message);
+    const status = /APIFY_TOKEN/i.test(err.message) ? 400 : 502;
+    res.status(status).json({ error: err.message });
+  }
+});
+
+// POST /api/eta/sync/:id - Sincronização individual de 1 carga específica via Apify
+router.post('/sync/:id', async (req, res) => {
+  const { id } = req.params;
+  if (!/^[a-zA-Z0-9_-]{8,40}$/.test(id || '')) {
+    return res.status(400).json({ error: 'ID de registo ETA inválido.' });
+  }
+  try {
+    const result = await syncSingleEtaRecord(id);
+    res.json(result);
+  } catch (err) {
+    console.error(`[ETA SYNC SINGLE ERROR] (${id}):`, err.message);
+    const status = /APIFY_TOKEN|não tem integração|não tem número/i.test(err.message) ? 400 : 502;
+    res.status(status).json({ error: err.message });
   }
 });
 

@@ -13,6 +13,7 @@ const billRoutes = require('./src/backend/routes/billRoutes');
 const confirmRoutes = require('./src/backend/routes/confirmRoutes');
 const printRoutes = require('./src/backend/routes/printRoutes');
 const etaRoutes = require('./src/backend/routes/etaRoutes');
+const { startEtaAutoSyncScheduler } = require('./src/backend/services/etaSyncService');
 // Force reload: 2026-05-12 14:20
 
 const app = express();
@@ -154,4 +155,5 @@ app.get(/.*/, (req, res) => {
 app.listen(PORT, () => {
   console.log(`[V2] Servidor rodando na porta ${PORT}`);
   console.log(`[V2] Acesse: http://localhost:${PORT}`);
+  startEtaAutoSyncScheduler();
 });

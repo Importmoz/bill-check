@@ -1,11 +1,12 @@
 /**
  * Módulo de Interface (UI) para o módulo ETA (Cargas em Trânsito)
  */
-import { state, pb, etaPb, listEtaRecords, createEtaRecord, updateEtaRecord, deleteEtaRecord, checkEtaHealth, subscribeEtaEvents, unsubscribeEtaEvents } from './api.js';
+import { state, pb, etaPb, listEtaRecords, createEtaRecord, updateEtaRecord, deleteEtaRecord, checkEtaHealth, subscribeEtaEvents, unsubscribeEtaEvents, getEtaSyncStatus, syncAllEtaRecords, syncSingleEtaRecordApi } from './api.js';
 import {
     ETA_AGENT_OPTIONS,
     ETA_STATUS_OPTIONS,
     parseEtaStatus,
+    isEtaAgentAutoSyncSupported,
     getEtaStatusStyle,
     mergeEtaAgents,
     mergeEtaStatuses,
@@ -18,7 +19,7 @@ import {
     filterEtaRecords,
     computeEtaStats,
     sortEtaRecords
-} from './etaHelpers.js?v=20261113_01';
+} from './etaHelpers.js?v=20261214_01';
 
 let activeDetailRecordId = null;
 let etaLayoutObserver = null;
@@ -121,10 +122,10 @@ export function renderEtaDashboard() {
     const records = state.eta.records || [];
     const filters = state.eta.filters || {};
     const stats = computeEtaStats(records);
-    const filtered = filterEtaRecords(records, {
+    const filtered = sortEtaRecords(filterEtaRecords(records, {
         ...filters,
         includeFinished: state.eta.includeFinished
-    });
+    }));
 
     populateEtaSelectOptions(records);
 
@@ -195,52 +196,96 @@ export function renderEtaDashboard() {
         return;
     }
 
+    const buildTrackingTooltip = (tr) => {
+        if (!tr || typeof tr !== 'object') return '';
+        const lines = [];
+        if (tr.vessel) lines.push(`Navio: ${tr.vessel}${tr.voyage ? ` (${tr.voyage})` : ''}`);
+        if (tr.lastEvent) lines.push(`Último evento: ${tr.lastEvent}`);
+        if (tr.arrivedEvent) lines.push(`Chegada: ${tr.arrivedEvent}`);
+        if (tr.lastSyncAt) {
+            const d = new Date(tr.lastSyncAt);
+            if (!isNaN(d.getTime())) lines.push(`Sync: ${d.toLocaleString('pt-PT', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' })}`);
+        }
+        if (tr.error) lines.push(`Aviso: ${tr.error}`);
+        return lines.join(' | ');
+    };
+
     tbody.innerHTML = filtered.map(item => {
         const parsedStatus = parseEtaStatus(item.status);
+        const tracking = parsedStatus.tracking || null;
         const countdown = getEtaCountdownMeta(item.etachegada, parsedStatus.actualStatus);
         const formattedDate = formatEtaDateDisplay(item.etachegada);
         const safeId = escapeHtml(item.id);
         const cellHover = 'bg-white border-y border-gray-200/90 group-hover:bg-teal-50/40 group-hover:border-teal-300 transition-colors align-middle';
+        const trackingTip = escapeHtml(buildTrackingTooltip(tracking));
+        const canAutoSync = isEtaAgentAutoSyncSupported(item.agente) && Boolean(String(item.conhecimento || '').trim());
+
+        const deltaHtml = (tracking && typeof tracking.etaDeltaDays === 'number' && tracking.etaDeltaDays !== 0)
+            ? `<span class="px-1 py-0.5 rounded text-[9.5px] font-black border ${tracking.etaDeltaDays > 0 ? 'bg-rose-50 text-rose-700 border-rose-200' : 'bg-emerald-50 text-emerald-700 border-emerald-200'}" title="${trackingTip || 'Alteração detetada no ETA'}">${tracking.etaDeltaDays > 0 ? `+${tracking.etaDeltaDays}d` : `${tracking.etaDeltaDays}d`}</span>`
+            : '';
+
+        const arrivedAlertHtml = tracking?.arrivedAlert
+            ? `<div class="mt-0.5"><span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-amber-100 text-amber-900 border border-amber-300 text-[9.5px] font-black uppercase animate-pulse" title="${escapeHtml(tracking.arrivedEvent || 'Navio atracou / contentor descarregou — confirmar')}">⚓ Chegou — Confirmar</span></div>`
+            : '';
+
+        const syncRowBtnHtml = canAutoSync
+            ? `<button type="button" onclick="event.stopPropagation(); syncSingleEtaNow('${safeId}')" title="${trackingTip ? `Sincronizar via ${tracking?.provider || 'Apify'} (${trackingTip})` : 'Consultar ETA na Apify agora'}" class="p-1 rounded-md text-teal-600 hover:bg-teal-100 hover:text-teal-900 transition-colors cursor-pointer shrink-0"><svg xmlns="http://www.w3.org/2000/svg" class="h-3.5 w-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2.4"><path stroke-linecap="round" stroke-linejoin="round" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15" /></svg></button>`
+            : '';
+
+        const vesselHoverTipHtml = tracking?.vessel
+            ? `<div class="pointer-events-none opacity-0 group-hover/ref:opacity-100 transition-opacity duration-150 absolute left-0 bottom-full mb-1.5 z-50 whitespace-nowrap px-2.5 py-1.5 rounded-lg bg-slate-900 text-white text-[10px] font-bold shadow-lg border border-slate-700">🚢 ${escapeHtml(tracking.vessel)}${tracking.voyage ? ` <span class="text-slate-400">(${escapeHtml(tracking.voyage)})</span>` : ''}${tracking.lastEvent ? `<div class="text-[9px] text-teal-300 font-medium mt-0.5">${escapeHtml(tracking.lastEvent)}</div>` : ''}</div>`
+            : '';
 
         return `
             <tr onclick="editEtaRecord('${safeId}')" data-eta-id="${safeId}" class="group shadow-2xs cursor-pointer">
                 <td class="pl-1 pr-2 py-1 ${cellHover} border-l rounded-l-lg text-left">
-                    <div class="flex items-center justify-start gap-2.5">
+                    <div class="relative group/ref flex items-center justify-start gap-2.5" ${tracking?.vessel ? `title="🚢 ${escapeHtml(tracking.vessel)}${tracking.voyage ? ` (${escapeHtml(tracking.voyage)})` : ''}"` : ''}>
                         ${renderEtaIconHtml(item)}
                         <span class="eta-ref-bold font-bold text-gray-800 text-sm">${escapeHtml(item.referencia || '—')}</span>
+                        ${vesselHoverTipHtml}
                     </div>
                 </td>
-                <td class="px-2 py-1 ${cellHover} text-center font-mono font-normal text-gray-500 text-sm">${escapeHtml(item.conhecimento || '—')}</td>
+                <td class="px-2 py-1 ${cellHover} text-center font-mono font-normal text-gray-500 text-sm" title="${trackingTip}">${escapeHtml(item.conhecimento || '—')}</td>
                 <td class="px-2 py-1 ${cellHover} text-center font-normal text-gray-500 text-sm">${escapeHtml(item.agente || '—')}</td>
                 <td class="px-2 py-1 ${cellHover} text-center">
-                    <div class="flex items-center justify-center gap-1.5">
+                    <div class="flex items-center justify-center gap-1.5" title="${trackingTip}">
                         <span class="font-normal text-gray-500 text-sm">${escapeHtml(formattedDate)}</span>
                         <span class="px-1.5 py-0.5 rounded-md text-[11px] font-bold border ${countdown.cls}">${escapeHtml(countdown.label)}</span>
+                        ${deltaHtml}
+                        ${syncRowBtnHtml}
                     </div>
                 </td>
-                <td class="pl-2 pr-1 py-1 ${cellHover} border-r rounded-r-lg text-right">${renderStatusBadgeHtml(parsedStatus.actualStatus, { fixedWidth: true })}</td>
+                <td class="pl-2 pr-1 py-1 ${cellHover} border-r rounded-r-lg text-right">
+                    <div class="inline-flex flex-col items-end">
+                        ${renderStatusBadgeHtml(parsedStatus.actualStatus, { fixedWidth: true })}
+                        ${arrivedAlertHtml}
+                    </div>
+                </td>
             </tr>
         `;
     }).join('');
 
     mobileList.innerHTML = filtered.map(item => {
         const parsedStatus = parseEtaStatus(item.status);
+        const tracking = parsedStatus.tracking || null;
         const countdown = getEtaCountdownMeta(item.etachegada, parsedStatus.actualStatus);
         const formattedDate = formatEtaDateDisplay(item.etachegada);
         const safeId = escapeHtml(item.id);
+        const canAutoSync = isEtaAgentAutoSyncSupported(item.agente) && Boolean(String(item.conhecimento || '').trim());
 
         return `
             <div onclick="editEtaRecord('${safeId}')" data-eta-id="${safeId}" class="p-3 space-y-2.5 bg-white border border-gray-200/90 rounded-xl shadow-2xs hover:border-teal-300 transition-colors cursor-pointer">
                 <div class="flex items-start justify-between gap-3">
                     <div class="flex items-center gap-2.5 min-w-0">
                         ${renderEtaIconHtml(item)}
-                        <div class="min-w-0">
+                        <div class="min-w-0" ${tracking?.vessel ? `title="🚢 ${escapeHtml(tracking.vessel)}${tracking.voyage ? ` (${escapeHtml(tracking.voyage)})` : ''}"` : ''}>
                             <div class="text-sm font-black text-gray-900 truncate">Ref. ${escapeHtml(item.referencia || '—')}</div>
                             <div class="text-[11px] font-mono font-bold text-gray-500 truncate">${escapeHtml(item.conhecimento || '—')}</div>
                         </div>
                     </div>
                     <span class="px-2 py-0.5 rounded-md text-[10px] font-black border shrink-0 ${countdown.cls}">${escapeHtml(countdown.label)}</span>
                 </div>
+                ${tracking?.arrivedAlert ? `<div class="px-2.5 py-1 rounded-lg bg-amber-100 text-amber-900 border border-amber-300 text-[10px] font-black uppercase text-center animate-pulse">⚓ Navio Chegou / Descarregou — Confirmar Equipa</div>` : ''}
                 <div class="grid grid-cols-2 gap-2 text-[11px] bg-gray-50 rounded-xl p-2 border border-gray-100">
                     <div>
                         <span class="text-[9px] font-black uppercase text-gray-400 block">Agente</span>
@@ -253,7 +298,10 @@ export function renderEtaDashboard() {
                 </div>
                 <div class="flex items-center justify-between gap-2 pt-0.5">
                     ${renderStatusBadgeHtml(parsedStatus.actualStatus)}
-                    <span class="text-[10px] font-bold uppercase text-teal-600">Tocar para editar</span>
+                    <div class="flex items-center gap-2">
+                        ${canAutoSync ? `<button type="button" onclick="event.stopPropagation(); syncSingleEtaNow('${safeId}')" class="px-2 py-1 rounded-lg bg-teal-50 text-teal-700 border border-teal-200 text-[10px] font-black uppercase">🔄 Sync</button>` : ''}
+                        <span class="text-[10px] font-bold uppercase text-teal-600">Tocar para editar</span>
+                    </div>
                 </div>
             </div>
         `;
@@ -903,10 +951,10 @@ function drawShipCellIcon(ctx, x, y, size, img) {
 export async function exportEtaTableScreenshot(uiHelpers) {
     const records = state.eta.records || [];
     const filters = state.eta.filters || {};
-    const filtered = filterEtaRecords(records, {
+    const filtered = sortEtaRecords(filterEtaRecords(records, {
         ...filters,
         includeFinished: state.eta.includeFinished
-    });
+    }));
 
     if (filtered.length === 0) {
         if (uiHelpers?.toast) uiHelpers.toast('Não existem registos visíveis na tabela para capturar.', 'info');
@@ -1109,5 +1157,76 @@ export async function exportEtaTableScreenshot(uiHelpers) {
     } finally {
         if (uiHelpers?.setLoader) uiHelpers.setLoader(false);
         if (btn) btn.disabled = false;
+    }
+}
+
+export async function syncAllEtaNow(uiHelpers) {
+    const btn = document.getElementById('btn-eta-auto-sync');
+    const icon = document.getElementById('icon-eta-auto-sync');
+    if (btn) btn.disabled = true;
+    if (icon) icon.classList.add('animate-spin');
+    if (uiHelpers?.setLoader) {
+        uiHelpers.setLoader(true, 'A consultar tracking nos armadores (PIL / CMA CGM / ESL)...');
+    }
+
+    try {
+        // force=false no lote protege os créditos gratuitos da Apify (salta cargas já sincronizadas hoje ou já chegadas)
+        const res = await syncAllEtaRecords(false);
+        if (res.alreadyRunning) {
+            if (uiHelpers?.toast) uiHelpers.toast('Sincronização ETA já está em curso. Aguarde alguns segundos.', 'info');
+            return;
+        }
+        const s = res.summary || {};
+        await listEtaRecords({ includeFinished: Boolean(document.getElementById('eta-include-finished')?.checked), sort: 'etachegada' });
+        renderEtaDashboard();
+
+        const parts = [`${s.checked || 0} carga(s) consultada(s)`];
+        if (s.updatedEta > 0) parts.push(`${s.updatedEta} ETA(s) atualizado(s)`);
+        if (s.arrivedAlerts > 0) parts.push(`⚓ ${s.arrivedAlerts} chegada(s) para confirmar`);
+        if (s.skippedToday > 0) parts.push(`${s.skippedToday} já atualizada(s) hoje`);
+        if (s.skippedArrived > 0) parts.push(`${s.skippedArrived} já chegada(s)`);
+        if (s.notFound > 0) parts.push(`${s.notFound} sem retorno`);
+
+        const hasErrors = Array.isArray(s.errors) && s.errors.length > 0;
+        if (uiHelpers?.toast) {
+            uiHelpers.toast(
+                `${hasErrors ? '⚠️' : '✅'} Sync ETA: ${parts.join(' • ')}${hasErrors ? ` (${s.errors[0]})` : ''}`,
+                hasErrors ? 'warning' : 'success'
+            );
+        }
+    } catch (err) {
+        console.error('[ETA AUTO SYNC ERROR]', err);
+        if (uiHelpers?.toast) uiHelpers.toast(err.message || 'Erro ao sincronizar ETAs.', 'error');
+    } finally {
+        if (uiHelpers?.setLoader) uiHelpers.setLoader(false);
+        if (btn) btn.disabled = false;
+        if (icon) icon.classList.remove('animate-spin');
+    }
+}
+
+export async function syncSingleEtaNow(id, uiHelpers) {
+    if (!id) return;
+    if (uiHelpers?.setLoader) {
+        uiHelpers.setLoader(true, 'A consultar tracking desta carga na Apify...');
+    }
+    try {
+        const res = await syncSingleEtaRecordApi(id);
+        await listEtaRecords({ includeFinished: Boolean(document.getElementById('eta-include-finished')?.checked), sort: 'etachegada' });
+        renderEtaDashboard();
+
+        if (res.notFound) {
+            if (uiHelpers?.toast) uiHelpers.toast(`⚠️ Código ${res.trackingNumber} não encontrado em ${res.provider}.`, 'warning');
+        } else if (res.arrivedAlert) {
+            if (uiHelpers?.toast) uiHelpers.toast(`⚓ ${res.provider}: Chegada detetada para ${res.trackingNumber}! Confirme o estágio.`, 'warning');
+        } else if (res.etaChanged) {
+            if (uiHelpers?.toast) uiHelpers.toast(`✅ ${res.provider}: ETA atualizado para ${formatEtaDateDisplay(res.record?.etachegada)}!`, 'success');
+        } else {
+            if (uiHelpers?.toast) uiHelpers.toast(`✅ ${res.provider}: Tracking consultado — ETA sem alteração.`, 'success');
+        }
+    } catch (err) {
+        console.error('[ETA SINGLE SYNC ERROR]', err);
+        if (uiHelpers?.toast) uiHelpers.toast(err.message || 'Erro ao consultar tracking.', 'error');
+    } finally {
+        if (uiHelpers?.setLoader) uiHelpers.setLoader(false);
     }
 }
