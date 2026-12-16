@@ -3,7 +3,7 @@
  */
 import { initializeApp } from './init.js';
 import * as api from './api.js';
-import * as ui from './ui.js?v=20261210_03';
+import * as ui from './ui.js?v=20261216_01';
 import * as etaUi from './etaUi.js?v=20261214_02';
 import * as queueUi from './queueUi.js?v=20261207_01';
 import * as projectAssignmentUi from './projectAssignmentUi.js?v=20261207_24';
@@ -2963,11 +2963,6 @@ async function handleFileUpload(input) {
 }
 
 async function confirmAndDeleteFile(fileId, fileName, parentId) {
-    const role = (api.pb.authStore.model?.role || 'USER').toUpperCase();
-    if (role !== 'ADMIN') {
-        ui.toast('Acesso Negado: Eliminar documentos de suporte exige permissões de Administrador.', 'error');
-        return;
-    }
     if (typeof window.requireProjectEditPermission === 'function' && !window.requireProjectEditPermission('apagar documentos de suporte')) {
         return;
     }
