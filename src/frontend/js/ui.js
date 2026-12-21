@@ -22794,9 +22794,15 @@ export function exportDischargeListPDF() {
                     no: noVal || String(groupedByClient.size + 1),
                     idCode: idCode || '-',
                     name: name || '-',
+                    totalVol: 0,
+                    totalCbm: 0,
                     items: []
                 });
             }
+
+            const clientGroup = groupedByClient.get(clientKey);
+            clientGroup.totalVol += volNum;
+            clientGroup.totalCbm += cbmNum;
 
             const itemCells = [];
             if (refIdx !== -1) itemCells.push(refVal || '-');
@@ -22808,7 +22814,7 @@ export function exportDischargeListPDF() {
                 '[  ] OK   [  ] FALTA',    // CONFERÊNCIA
                 ''                         // OBSERVAÇÕES (preenchimento manual)
             );
-            groupedByClient.get(clientKey).items.push(itemCells);
+            clientGroup.items.push(itemCells);
         }
 
         if (totalLoads === 0) {
@@ -22817,9 +22823,28 @@ export function exportDischargeListPDF() {
         }
 
         // Construir linhas da tabela com rowSpan nas colunas N., ID CODE e CLIENTE
+        // Para clientes com mais de 1 REF/HF, acrescenta linha de SUBTOTAL ocupando toda a linha
+        // Adiciona uma linha em branco separadora entre todos os clientes para facilitar a conferência física
         const rows = [];
         let groupIndex = 0;
+        const subtotalFill = [241, 245, 249]; // slate-100 suave para destacar o subtotal do cliente
+        const totalCols = refIdx !== -1 ? 10 : 9;
+        const subtotalLabelColSpan = refIdx !== -1 ? 5 : 4; // N. + ID CODE + CLIENTE + (REF/HF2) + DESCRICAO
+        const totalGroups = groupedByClient.size;
+        const makeBlankSeparatorRow = () => ([
+            {
+                content: '',
+                colSpan: totalCols,
+                styles: {
+                    fillColor: [255, 255, 255],
+                    minCellHeight: 10,
+                    cellPadding: { top: 2, right: 0, bottom: 2, left: 0 }
+                }
+            }
+        ]);
+
         for (const group of groupedByClient.values()) {
+            const hasMultiple = group.items.length > 1;
             const span = group.items.length;
             const bgFill = groupIndex % 2 === 1 ? [248, 250, 252] : [255, 255, 255];
 
@@ -22840,6 +22865,27 @@ export function exportDischargeListPDF() {
                     rows.push(styledItems);
                 }
             });
+
+            if (hasMultiple) {
+                rows.push([
+                    {
+                        content: `SUBTOTAL ${group.name} (${group.items.length} ${refIdx !== -1 ? 'REFS' : 'CARGAS'}):`,
+                        colSpan: subtotalLabelColSpan,
+                        styles: { halign: 'right', fontStyle: 'bold', fillColor: subtotalFill, textColor: [15, 23, 42] }
+                    },
+                    { content: String(group.totalVol), styles: { halign: 'center', fontStyle: 'bold', fillColor: subtotalFill, textColor: [15, 23, 42] } },
+                    { content: group.totalCbm > 0 ? group.totalCbm.toFixed(2) : '-', styles: { halign: 'center', fontStyle: 'bold', fillColor: subtotalFill, textColor: [15, 23, 42] } },
+                    { content: '', styles: { fillColor: subtotalFill } },
+                    { content: '', styles: { fillColor: subtotalFill } },
+                    { content: '', styles: { fillColor: subtotalFill } }
+                ]);
+            }
+
+            // Linha em branco separadora entre cada cliente (exceto após o último, antes do TOTAL GERAL)
+            if (groupIndex < totalGroups - 1) {
+                rows.push(makeBlankSeparatorRow());
+            }
+
             groupIndex += 1;
         }
 
