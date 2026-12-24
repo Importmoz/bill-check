@@ -3,7 +3,7 @@
  */
 import { initializeApp } from './init.js';
 import * as api from './api.js';
-import * as ui from './ui.js?v=20261221_04';
+import * as ui from './ui.js?v=20261224_02';
 import * as etaUi from './etaUi.js?v=20261214_02';
 import * as queueUi from './queueUi.js?v=20261207_01';
 import * as projectAssignmentUi from './projectAssignmentUi.js?v=20261207_24';

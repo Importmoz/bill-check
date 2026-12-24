@@ -22926,7 +22926,7 @@ export function exportDischargeListPDF() {
 
         const headCols = ['N.', 'ID CODE', 'CLIENTE'];
         if (refIdx !== -1) headCols.push('REF / HF2');
-        headCols.push('DESCRICAO DA CARGA', 'VOL', 'CBM', 'QTD REC.', 'CONFERENCIA', 'OBSERVACOES');
+        headCols.push('DESCRICAO DA CARGA', 'VOL', 'CBM', 'QTD REC.', 'CONFERENCIA', 'OBSERVACOES / ASSINATURA');
 
         const footCells = ['', 'TOTAL GERAL', `${uniqueClientCount} Clientes / ${totalLoads} Cargas`];
         if (refIdx !== -1) footCells.push('');
@@ -22934,27 +22934,27 @@ export function exportDischargeListPDF() {
 
         const colStyles = refIdx !== -1
             ? {
-                0: { cellWidth: 28, halign: 'center' },  // N.
-                1: { cellWidth: 74, halign: 'center', fontStyle: 'bold' }, // ID CODE
-                2: { cellWidth: 108, halign: 'center' },                   // CLIENTE
-                3: { cellWidth: 105, halign: 'center' }, // REF / HF2
-                4: { cellWidth: 138 },                   // DESCRICAO
-                5: { cellWidth: 36, halign: 'center', fontStyle: 'bold' }, // VOL
-                6: { cellWidth: 42, halign: 'center' },  // CBM
-                7: { cellWidth: 48, halign: 'center' },  // QTD REC.
-                8: { cellWidth: 84, halign: 'center', fontSize: 7.5 }, // CONFERENCIA
-                9: { cellWidth: 'auto' }                 // OBSERVACOES
+                0: { cellWidth: 24, halign: 'center' },  // N.
+                1: { cellWidth: 64, halign: 'center', fontStyle: 'bold' }, // ID CODE
+                2: { cellWidth: 96, halign: 'center' },                   // CLIENTE
+                3: { cellWidth: 92, halign: 'center' },  // REF / HF2
+                4: { cellWidth: 124 },                   // DESCRICAO
+                5: { cellWidth: 32, halign: 'center', fontStyle: 'bold' }, // VOL
+                6: { cellWidth: 38, halign: 'center' },  // CBM
+                7: { cellWidth: 44, halign: 'center' },  // QTD REC.
+                8: { cellWidth: 76, halign: 'center', fontSize: 7.5 }, // CONFERENCIA
+                9: { cellWidth: 'auto' }                 // OBSERVACOES / ASSINATURA (~196pt)
             }
             : {
-                0: { cellWidth: 30, halign: 'center' },  // N.
-                1: { cellWidth: 82, halign: 'center', fontStyle: 'bold' }, // ID CODE
-                2: { cellWidth: 125, halign: 'center' },                   // CLIENTE
-                3: { cellWidth: 180 },                   // DESCRICAO
-                4: { cellWidth: 42, halign: 'center', fontStyle: 'bold' }, // VOL
-                5: { cellWidth: 48, halign: 'center' },  // CBM
-                6: { cellWidth: 56, halign: 'center' },  // QTD REC.
-                7: { cellWidth: 92, halign: 'center', fontSize: 7.5 }, // CONFERENCIA
-                8: { cellWidth: 'auto' }                 // OBSERVACOES
+                0: { cellWidth: 26, halign: 'center' },  // N.
+                1: { cellWidth: 72, halign: 'center', fontStyle: 'bold' }, // ID CODE
+                2: { cellWidth: 112, halign: 'center' },                   // CLIENTE
+                3: { cellWidth: 160 },                   // DESCRICAO
+                4: { cellWidth: 38, halign: 'center', fontStyle: 'bold' }, // VOL
+                5: { cellWidth: 44, halign: 'center' },  // CBM
+                6: { cellWidth: 50, halign: 'center' },  // QTD REC.
+                7: { cellWidth: 82, halign: 'center', fontSize: 7.5 }, // CONFERENCIA
+                8: { cellWidth: 'auto' }                 // OBSERVACOES / ASSINATURA (~202pt)
             };
 
         doc.autoTable({
@@ -23051,3 +23051,357 @@ export function exportDischargeListPDF() {
     }
 }
 window.exportDischargeListPDF = exportDischargeListPDF;
+
+// --- EXPORTAR LISTA DE ASSINATURA DE LEVANTAMENTO EM PDF HORIZONTAL ---
+export function exportPickupSignatureListPDF() {
+    try {
+        const data = state.confirm?.data;
+        if (!data || data.length < 2) {
+            toast('Nenhum dado carregado para gerar a Lista de Assinatura de Levantamento.', 'warning');
+            return;
+        }
+
+        if (typeof window.jspdf === 'undefined' || !window.jspdf.jsPDF) {
+            toast('Biblioteca jsPDF não está carregada. Recarregue a página.', 'error');
+            return;
+        }
+
+        setLoader(true, 'A gerar Lista de Assinatura de Levantamento (PDF Horizontal)...');
+
+        const columns = data[0] || [];
+        const cleanHeader = (str) => String(str || '')
+            .toUpperCase()
+            .normalize('NFD')
+            .replace(/[\u0300-\u036f]/g, '')
+            .replace(/[^A-Z0-9]/g, '')
+            .trim();
+
+        const findCol = (targets, exclude = []) => {
+            const cleanedTargets = targets.map(cleanHeader);
+            const cleanedExcl = exclude.map(cleanHeader);
+            const isExcluded = (col) => cleanedExcl.some(ex => cleanHeader(col).includes(ex));
+            for (const target of cleanedTargets) {
+                const idx = columns.findIndex(c => !isExcluded(c) && cleanHeader(c) === target);
+                if (idx !== -1) return idx;
+            }
+            for (const target of cleanedTargets) {
+                const idx = columns.findIndex(c => !isExcluded(c) && cleanHeader(c).includes(target));
+                if (idx !== -1) return idx;
+            }
+            return -1;
+        };
+
+        let noIdx = columns.findIndex(c => {
+            const h = String(c || '').toUpperCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').trim();
+            return h === 'NO' || h === 'N' || h === 'NUMERO' || h.startsWith('NO.') || h.startsWith('N.');
+        });
+        if (noIdx === -1 && columns.length > 0) noIdx = 0;
+
+        const idCodeIdx = findCol(['ID CODE', 'CODE ID', 'ID']);
+        const nameIdx = findCol(['NAME', 'NOME', 'CLIENTE', 'CLIENT']);
+        const phoneIdx = findCol(['PHONE', 'TELEFONE', 'CELULAR', 'CONTACT', 'CONTACTO', 'TEL', 'MOBILE', 'WHATSAPP']);
+        const refIdx = findCol(['HF2', 'REF', 'REFERENCIA', 'ORDER NUMBER', 'ORDER NUM', 'ORDER', 'CONV', 'N HF2', 'N ORDEM'], ['NO']);
+        const cargoIdx = findCol(['CARGO', 'DESCRIPTION', 'DESCRICAO', 'GOODS', 'MERCADORIA', 'ITEMS', 'PRODUCT', 'ARTIGO']);
+        const pkgsIdx = findCol(['PACKAGES', 'VOLUMES', 'QTIES', 'QTY', 'PKGS', 'CTNS', 'VOL', 'QUANTIDADE']);
+
+        const sanitizePdfText = (val) => String(val ?? '')
+            .normalize('NFC')
+            .replace(/[\u2018\u2019\u201A\u201B]/g, "'")
+            .replace(/[\u201C\u201D\u201E\u201F]/g, '"')
+            .replace(/[\u2012\u2013\u2014\u2015\u2212]/g, '-')
+            .replace(/\u2026/g, '...')
+            .replace(/\u2022/g, '*')
+            .replace(/\u00D7/g, 'x')
+            .replace(/\u20AC/g, 'EUR')
+            .replace(/[\u00A0\u200B\u200C\u200D\uFEFF\t\r\n]/g, ' ')
+            .replace(/[^\x20-\x7E\xA1-\xFF]/g, '')
+            .replace(/\s+/g, ' ')
+            .trim();
+
+        const groupedByClient = new Map();
+        let lastNo = '';
+        let lastIdCode = '';
+        let lastName = '';
+        let lastPhone = '';
+        let totalVolumes = 0;
+        let totalLoads = 0;
+
+        for (let i = 1; i < data.length; i++) {
+            const row = data[i];
+            if (!row || row.length === 0) continue;
+
+            const rowString = row.slice(0, 10).map(c => String(c || '').toUpperCase()).join(' ');
+            if (rowString.includes('TOTAL')) continue;
+
+            let noVal = noIdx !== -1 ? sanitizePdfText(row[noIdx]).split('.')[0] : '';
+            let idCode = idCodeIdx !== -1 ? sanitizePdfText(row[idCodeIdx]) : '';
+            let name = nameIdx !== -1 ? sanitizePdfText(row[nameIdx]) : '';
+            let phone = phoneIdx !== -1 ? sanitizePdfText(row[phoneIdx]) : '';
+
+            if (noVal) lastNo = noVal; else noVal = lastNo;
+            if (idCode) lastIdCode = idCode; else idCode = lastIdCode;
+            if (name) { lastName = name; if (phone) lastPhone = phone; }
+            else { name = lastName; if (!phone) phone = lastPhone; }
+
+            const refVal = refIdx !== -1 ? sanitizePdfText(row[refIdx]) : '';
+            const cargoVal = cargoIdx !== -1 ? sanitizePdfText(row[cargoIdx]) : '';
+            const rawPkgs = pkgsIdx !== -1 ? sanitizePdfText(row[pkgsIdx]) : '';
+
+            if (!idCode && !name && !cargoVal && !rawPkgs) continue;
+
+            let volNum = parseFloat(String(rawPkgs).replace(/[^0-9.]+/g, '')) || 0;
+            if (volNum === 0 && cargoVal) {
+                const match = cargoVal.match(/^(\d+)\s*[A-Za-z]/);
+                if (match) volNum = parseInt(match[1], 10) || 0;
+            }
+
+            totalVolumes += volNum;
+            totalLoads += 1;
+
+            const clientKey = `${(noVal || '').toUpperCase()}||${(idCode || '').toUpperCase()}||${(name || '').toUpperCase()}`;
+            if (!groupedByClient.has(clientKey)) {
+                groupedByClient.set(clientKey, {
+                    no: noVal || String(groupedByClient.size + 1),
+                    idCode: idCode || '-',
+                    name: name || '-',
+                    phone: phone || '-',
+                    totalVol: 0,
+                    items: []
+                });
+            }
+
+            const clientGroup = groupedByClient.get(clientKey);
+            if ((!clientGroup.phone || clientGroup.phone === '-') && phone) {
+                clientGroup.phone = phone;
+            }
+            clientGroup.totalVol += volNum;
+
+            const itemCells = [];
+            if (refIdx !== -1) itemCells.push(refVal || '-');
+            itemCells.push(
+                cargoVal || '-',
+                volNum > 0 ? String(volNum) : (rawPkgs || '-'),
+                '', // DATA LEV.
+                '', // NOME / BI RECEPTOR
+                ''  // ASSINATURA
+            );
+            clientGroup.items.push(itemCells);
+        }
+
+        if (totalLoads === 0) {
+            toast('Nenhuma carga encontrada neste projeto para exportar.', 'warning');
+            return;
+        }
+
+        const hasPhone = phoneIdx !== -1;
+        const hasRef = refIdx !== -1;
+        const headCols = ['N.', 'ID CODE', 'CLIENTE'];
+        if (hasPhone) headCols.push('CELULAR');
+        if (hasRef) headCols.push('REF / HF2');
+        headCols.push('DESCRICAO DA CARGA', 'VOL', 'DATA LEV.', 'NOME / BI RECEPTOR', 'ASSINATURA');
+
+        const totalCols = headCols.length;
+        const subtotalLabelColSpan = 3 + (hasPhone ? 1 : 0) + (hasRef ? 1 : 0) + 1; // até antes de VOL
+        const subtotalFill = [241, 245, 249];
+        const totalGroups = groupedByClient.size;
+        const makeBlankSeparatorRow = () => ([
+            {
+                content: '',
+                colSpan: totalCols,
+                styles: {
+                    fillColor: [255, 255, 255],
+                    minCellHeight: 10,
+                    cellPadding: { top: 2, right: 0, bottom: 2, left: 0 }
+                }
+            }
+        ]);
+
+        const rows = [];
+        let groupIndex = 0;
+
+        for (const group of groupedByClient.values()) {
+            const hasMultiple = group.items.length > 1;
+            const span = group.items.length;
+            const bgFill = groupIndex % 2 === 1 ? [248, 250, 252] : [255, 255, 255];
+
+            group.items.forEach((itemCells, idx) => {
+                const styledItems = itemCells.map(cellVal => ({
+                    content: cellVal,
+                    styles: { fillColor: bgFill }
+                }));
+
+                if (idx === 0) {
+                    const prefix = [
+                        { content: group.no, rowSpan: span, styles: { valign: 'middle', halign: 'center', fillColor: bgFill } },
+                        { content: group.idCode, rowSpan: span, styles: { valign: 'middle', halign: 'center', fontStyle: 'bold', fillColor: bgFill } },
+                        { content: group.name, rowSpan: span, styles: { valign: 'middle', halign: 'center', fillColor: bgFill } }
+                    ];
+                    if (hasPhone) {
+                        prefix.push({ content: group.phone, rowSpan: span, styles: { valign: 'middle', halign: 'center', fillColor: bgFill, fontSize: 7.5 } });
+                    }
+                    rows.push([...prefix, ...styledItems]);
+                } else {
+                    rows.push(styledItems);
+                }
+            });
+
+            if (hasMultiple) {
+                rows.push([
+                    {
+                        content: `SUBTOTAL ${group.name} (${group.items.length} ${hasRef ? 'REFS' : 'CARGAS'}):`,
+                        colSpan: subtotalLabelColSpan,
+                        styles: { halign: 'right', fontStyle: 'bold', fillColor: subtotalFill, textColor: [15, 23, 42] }
+                    },
+                    { content: String(group.totalVol), styles: { halign: 'center', fontStyle: 'bold', fillColor: subtotalFill, textColor: [15, 23, 42] } },
+                    { content: '', styles: { fillColor: subtotalFill } },
+                    { content: '', styles: { fillColor: subtotalFill } },
+                    { content: '', styles: { fillColor: subtotalFill } }
+                ]);
+            }
+
+            if (groupIndex < totalGroups - 1) {
+                rows.push(makeBlankSeparatorRow());
+            }
+
+            groupIndex += 1;
+        }
+
+        const uniqueClientCount = groupedByClient.size;
+        const { jsPDF } = window.jspdf;
+        const doc = new jsPDF({ orientation: 'landscape', unit: 'pt', format: 'a4' });
+        const pageWidth = doc.internal.pageSize.getWidth();
+        const pageHeight = doc.internal.pageSize.getHeight();
+        const marginX = 28;
+
+        const projectName = sanitizePdfText(state.confirm?.projectName || document.getElementById('confirm-project-active-name')?.innerText || 'PROJETO');
+        const safeName = projectName.replace(/[^a-z0-9_-]/gi, '_').toUpperCase();
+        const now = new Date();
+        const dateStr = now.toLocaleDateString('pt-PT');
+        const timeStr = now.toLocaleTimeString('pt-PT', { hour: '2-digit', minute: '2-digit' });
+        const fileDate = `${now.getFullYear()}${String(now.getMonth() + 1).padStart(2, '0')}${String(now.getDate()).padStart(2, '0')}`;
+        const dischargeDate = state.confirm?.dischargeDate ? formatDateDisplay(state.confirm.dischargeDate) : '____/____/________';
+
+        // Cabeçalho principal
+        doc.setFillColor(46, 16, 101); // violet-950 para distinguir rapidamente da Lista de Descarga
+        doc.rect(marginX, 22, pageWidth - marginX * 2, 46, 'F');
+
+        doc.setTextColor(255, 255, 255);
+        doc.setFont('helvetica', 'bold');
+        doc.setFontSize(14);
+        doc.text(`LISTA DE ASSINATURA DE LEVANTAMENTO - CONTENTOR / PROJETO: ${projectName.toUpperCase()}`, marginX + 12, 42);
+
+        doc.setFont('helvetica', 'normal');
+        doc.setFontSize(8.5);
+        doc.setTextColor(221, 214, 254); // violet-200
+        doc.text(
+            `Emissao: ${dateStr} ${timeStr}   |   Data Descarga: ${dischargeDate}   |   Clientes: ${uniqueClientCount}   |   Cargas: ${totalLoads}   |   Total Volumes: ${totalVolumes}`,
+            marginX + 12,
+            58
+        );
+
+        const footCells = ['', 'TOTAL GERAL', `${uniqueClientCount} Clientes / ${totalLoads} Cargas`];
+        if (hasPhone) footCells.push('');
+        if (hasRef) footCells.push('');
+        footCells.push('', String(totalVolumes), '', '', '');
+
+        // Larguras proporcionais (largura útil ~786pt) privilegiando NOME/BI e ASSINATURA
+        const colStyles = {};
+        let cIdx = 0;
+        colStyles[cIdx++] = { cellWidth: 24, halign: 'center' };                        // N.
+        colStyles[cIdx++] = { cellWidth: 62, halign: 'center', fontStyle: 'bold' };     // ID CODE
+        colStyles[cIdx++] = { cellWidth: 96, halign: 'center' };                        // CLIENTE
+        if (hasPhone) colStyles[cIdx++] = { cellWidth: 66, halign: 'center' };          // CELULAR
+        if (hasRef) colStyles[cIdx++] = { cellWidth: 88, halign: 'center' };            // REF / HF2
+        colStyles[cIdx++] = { cellWidth: hasPhone ? 124 : 150 };                        // DESCRICAO
+        colStyles[cIdx++] = { cellWidth: 32, halign: 'center', fontStyle: 'bold' };     // VOL
+        colStyles[cIdx++] = { cellWidth: 58, halign: 'center' };                        // DATA LEV.
+        colStyles[cIdx++] = { cellWidth: 108 };                                         // NOME / BI RECEPTOR
+        colStyles[cIdx++] = { cellWidth: 'auto' };                                      // ASSINATURA (~128–190pt)
+
+        doc.autoTable({
+            head: [headCols],
+            body: rows,
+            foot: [footCells],
+            startY: 78,
+            margin: { left: marginX, right: marginX, bottom: 38 },
+            theme: 'grid',
+            showFoot: 'lastPage',
+            headStyles: {
+                fillColor: [76, 29, 149], // violet-900
+                textColor: [255, 255, 255],
+                fontStyle: 'bold',
+                fontSize: 8,
+                halign: 'center',
+                valign: 'middle',
+                cellPadding: 5
+            },
+            bodyStyles: {
+                textColor: [30, 41, 59],
+                fontSize: 8,
+                valign: 'middle',
+                minCellHeight: 20, // Altura confortável para assinatura à mão
+                cellPadding: { top: 5, right: 4, bottom: 5, left: 4 },
+                lineColor: [203, 213, 225],
+                lineWidth: 0.5
+            },
+            footStyles: {
+                fillColor: [237, 233, 254], // violet-100
+                textColor: [46, 16, 101],
+                fontStyle: 'bold',
+                fontSize: 8.5,
+                valign: 'middle',
+                cellPadding: 5
+            },
+            columnStyles: colStyles,
+            didDrawPage: () => {
+                doc.setFontSize(7.5);
+                doc.setTextColor(100, 116, 139);
+                doc.setFont('helvetica', 'normal');
+                doc.text(
+                    `Lista de Assinatura de Levantamento - Projeto ${projectName.toUpperCase()} (Controlo de Entregas)`,
+                    marginX,
+                    pageHeight - 16
+                );
+            }
+        });
+
+        let finalY = (doc.lastAutoTable && doc.lastAutoTable.finalY) ? doc.lastAutoTable.finalY + 24 : 140;
+        if (finalY + 56 > pageHeight - 28) {
+            doc.addPage();
+            finalY = 48;
+        }
+
+        doc.setDrawColor(203, 213, 225);
+        doc.setFillColor(248, 250, 252);
+        doc.roundedRect(marginX, finalY, pageWidth - marginX * 2, 52, 6, 6, 'FD');
+
+        doc.setTextColor(30, 41, 59);
+        doc.setFont('helvetica', 'bold');
+        doc.setFontSize(8.5);
+        doc.text('TERMO DE ENTREGA E LEVANTAMENTO (ARMAZEM)', marginX + 12, finalY + 15);
+
+        doc.setFont('helvetica', 'normal');
+        doc.setFontSize(8.5);
+        doc.text('Responsavel de Entrega / Fiel: ________________________________________', marginX + 12, finalY + 36);
+        doc.text('Assinatura: _______________________________', marginX + 375, finalY + 36);
+        doc.text('Data: _____/_____/________', marginX + 615, finalY + 36);
+
+        const totalPages = doc.internal.getNumberOfPages();
+        for (let p = 1; p <= totalPages; p++) {
+            doc.setPage(p);
+            doc.setFontSize(7.5);
+            doc.setTextColor(100, 116, 139);
+            doc.setFont('helvetica', 'bold');
+            doc.text(`Pagina ${p} de ${totalPages}`, pageWidth - marginX, pageHeight - 16, { align: 'right' });
+        }
+
+        doc.save(`Lista_Assinatura_Levantamento_${safeName}_${fileDate}.pdf`);
+        toast('Lista de Assinatura de Levantamento (PDF Horizontal) baixada com sucesso!', 'success');
+    } catch (err) {
+        console.error('[EXPORT-PICKUP-SIGNATURE-PDF] Erro ao gerar PDF:', err);
+        toast('Erro ao gerar Lista de Assinatura: ' + err.message, 'error');
+    } finally {
+        setLoader(false);
+    }
+}
+window.exportPickupSignatureListPDF = exportPickupSignatureListPDF;
