@@ -1,7 +1,7 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 
 export const DEFAULT_PB_URL = 'https://pocketbase.mycloudspaces.com';
-export const DEFAULT_API_BASE = 'https://pocketbase.mycloudspaces.com'; // or your Node backend URL
+export const DEFAULT_API_BASE = 'https://jupiter.mycloudspaces.com';
 
 export async function getPocketBaseUrl() {
   try {

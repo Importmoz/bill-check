@@ -1,9 +1,9 @@
 {
   "expo": {
-    "name": "mobile-app",
-    "slug": "mobile-app",
-    "version": "1.0.0",
-    "orientation": "portrait",
+    "name": "BillCheck Armazem",
+    "slug": "billcheck-armazem",
+    "version": "2.0.2",
+    "orientation": "default",
     "icon": "./assets/icon.png",
     "userInterfaceStyle": "light",
     "ios": {
@@ -11,16 +11,27 @@
     },
     "android": {
       "usesCleartextTraffic": true,
+      "package": "com.jupiter.billcheck",
+      "versionCode": 4,
+      "permissions": [
+        "android.permission.CAMERA",
+        "android.permission.INTERNET"
+      ],
       "adaptiveIcon": {
-        "backgroundColor": "#E6F4FE",
+        "backgroundColor": "#0F172A",
         "foregroundImage": "./assets/android-icon-foreground.png",
         "backgroundImage": "./assets/android-icon-background.png",
         "monochromeImage": "./assets/android-icon-monochrome.png"
-      },
-      "package": "com.anonymous.mobileapp"
+      }
     },
     "web": {
       "favicon": "./assets/favicon.png"
-    }
+    },
+    "extra": {
+      "eas": {
+        "projectId": "784db3d8-8f23-4bbd-9a8c-c692317cc9e7"
+      }
+    },
+    "owner": "hjarrone"
   }
 }

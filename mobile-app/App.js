@@ -9,6 +9,7 @@ import LoginScreen from './screens/LoginScreen';
 import MenuScreen from './screens/MenuScreen';
 import UploadScreen from './screens/UploadScreen';
 import WarehouseProjectsScreen from './screens/WarehouseProjectsScreen';
+import WarehouseDischargeScreen from './screens/WarehouseDischargeScreen';
 import WarehouseGuidesScreen from './screens/WarehouseGuidesScreen';
 import WarehouseDetailScreen from './screens/WarehouseDetailScreen';
 
@@ -24,11 +25,7 @@ export default function App() {
   const checkToken = async () => {
     try {
       const token = await AsyncStorage.getItem('pb_token');
-      if (token) {
-        setInitialRoute('Menu');
-      } else {
-        setInitialRoute('Login');
-      }
+      setInitialRoute(token ? 'Menu' : 'Login');
     } catch (error) {
       setInitialRoute('Login');
     }
@@ -37,51 +34,46 @@ export default function App() {
   if (!initialRoute) {
     return (
       <View style={{ flex: 1, justifyContent: 'center', alignItems: 'center' }}>
-        <ActivityIndicator size="large" color="#9333EA" />
+        <ActivityIndicator size="large" color="#0D9488" />
       </View>
     );
   }
 
   return (
     <NavigationContainer>
-      <Stack.Navigator 
+      <Stack.Navigator
         initialRouteName={initialRoute}
         screenOptions={{
-          headerStyle: { backgroundColor: '#F3F4F6' },
+          headerStyle: { backgroundColor: '#FFFFFF' },
           headerShadowVisible: false,
-          headerTintColor: '#111827',
+          headerTintColor: '#0F172A',
           headerTitleStyle: { fontWeight: 'bold' }
         }}
       >
-        <Stack.Screen 
-          name="Login" 
-          component={LoginScreen} 
-          options={{ headerShown: false }} 
+        <Stack.Screen name="Login" component={LoginScreen} options={{ headerShown: false }} />
+        <Stack.Screen name="Menu" component={MenuScreen} options={{ headerShown: false }} />
+        <Stack.Screen name="Upload" component={UploadScreen} options={{ title: 'Extractos Bancários' }} />
+        <Stack.Screen
+          name="WarehouseProjects"
+          component={WarehouseProjectsScreen}
+          options={({ route }) => ({
+            title: route?.params?.mode === 'discharge' ? 'Descarga — Contentores' : 'Saídas — Contentores'
+          })}
         />
-        <Stack.Screen 
-          name="Menu" 
-          component={MenuScreen} 
-          options={{ headerShown: false }} 
+        <Stack.Screen
+          name="WarehouseDischarge"
+          component={WarehouseDischargeScreen}
+          options={{ title: 'Conferência de Descarga' }}
         />
-        <Stack.Screen 
-          name="Upload" 
-          component={UploadScreen} 
-          options={{ title: 'Extractos Bancários' }} 
+        <Stack.Screen
+          name="WarehouseGuides"
+          component={WarehouseGuidesScreen}
+          options={{ title: 'Saída / Levantamento' }}
         />
-        <Stack.Screen 
-          name="WarehouseProjects" 
-          component={WarehouseProjectsScreen} 
-          options={{ title: 'Armazém - Projetos' }} 
-        />
-        <Stack.Screen 
-          name="WarehouseGuides" 
-          component={WarehouseGuidesScreen} 
-          options={{ title: 'Guias Pendentes' }} 
-        />
-        <Stack.Screen 
-          name="WarehouseDetail" 
-          component={WarehouseDetailScreen} 
-          options={{ title: 'Confirmar Entrega' }} 
+        <Stack.Screen
+          name="WarehouseDetail"
+          component={WarehouseDetailScreen}
+          options={{ title: 'Confirmar Levantamento' }}
         />
       </Stack.Navigator>
     </NavigationContainer>

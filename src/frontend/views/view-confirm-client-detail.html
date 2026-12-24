@@ -28,6 +28,9 @@
                             <button id="btn-tab-confirm" onclick="ui.toggleConfirmArmazem('confirm')" class="px-5 py-2 text-[10px] font-black uppercase tracking-widest rounded-lg transition-all shadow-sm bg-white text-slate-800 scale-100 cursor-pointer">
                                 Confirm
                             </button>
+                            <button id="btn-tab-descarga" onclick="ui.toggleConfirmArmazem('descarga')" class="px-5 py-2 text-[10px] font-black uppercase tracking-widest rounded-lg transition-all bg-transparent text-slate-400 hover:text-slate-600 cursor-pointer">
+                                Descarga
+                            </button>
                             <button id="btn-tab-armazem" onclick="ui.toggleConfirmArmazem('armazem')" class="px-5 py-2 text-[10px] font-black uppercase tracking-widest rounded-lg transition-all bg-transparent text-slate-400 hover:text-slate-600 cursor-pointer">
                                 Armazém
                             </button>
@@ -278,6 +281,13 @@
                 <!-- Conteúdo da Tabela e Modal renderizados via JS -->
                 <div id="confirm-client-orders">
                     <!-- Linhas do cliente aqui -->
+                </div>
+
+                <!-- Nova Tab: Descarga Física -->
+                <div id="descarga-client-details" class="hidden">
+                    <div id="descarga-operations-container" class="space-y-6">
+                        <!-- Renderizado via JS -->
+                    </div>
                 </div>
 
                 <!-- Nova Tab: Armazém -->

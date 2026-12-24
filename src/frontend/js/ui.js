@@ -2,7 +2,7 @@
  * Módulo de Interface e UI para Bill Check
  */
 import { formatMZN, formatDateDisplay } from './utils.js';
-import { state, pb, emitConfirmEvent, subscribeConfirmEvents, unsubscribeConfirmEvents, unsubscribeBankEvents, getSettingsUsers, uploadBankStatement, saveBankIncome, listBankIncomes, searchPayments, markPaymentReconciled, unallocatePayment, logConfirmAudit, getClientAuditLogs, readGSheet, updateGSheet, updateGSheetBatch, updateGSheetNote, insertGSheetColumn, syncPendingChangesToGSheet, debouncedSyncToPocketBase, getPaymentsByAllocatedTo, getPaymentsByAllocatedPrefix, getPaymentsByMasterRef, listGDriveFiles, saveQuote, deleteQuote, listQuotes, searchPauta, saveQuoteClient, getQuoteClient, getAllClients, getConfirmClientProfile, saveConfirmClientProfile, buildSearchFilter, getConfirmProjects, buildAuditClientKey, listAuditWarehouseItems, createAuditWarehouseItem, updateAuditWarehouseItem, deleteAuditWarehouseItem, syncAuditWarehouseItemFromClient, syncAuditWarehouseDischargeDate, subscribeAuditWarehouseEvents, listAuditSystemWarehouseItems, createAuditSystemWarehouseItem, updateAuditSystemWarehouseItem, deleteAuditSystemWarehouseItem, subscribeAuditSystemWarehouseEvents, subscribeConfirmProjectsRealtime, syncConfirmProjectsFromGSheet } from './api.js';
+import { state, pb, emitConfirmEvent, subscribeConfirmEvents, unsubscribeConfirmEvents, unsubscribeBankEvents, getSettingsUsers, uploadBankStatement, saveBankIncome, listBankIncomes, searchPayments, markPaymentReconciled, unallocatePayment, logConfirmAudit, getClientAuditLogs, readGSheet, updateGSheet, updateGSheetBatch, updateGSheetNote, insertGSheetColumn, syncPendingChangesToGSheet, debouncedSyncToPocketBase, getPaymentsByAllocatedTo, getPaymentsByAllocatedPrefix, getPaymentsByMasterRef, listGDriveFiles, createGDriveFolder, uploadGDriveFile, saveQuote, deleteQuote, listQuotes, searchPauta, saveQuoteClient, getQuoteClient, getAllClients, getConfirmClientProfile, saveConfirmClientProfile, buildSearchFilter, getConfirmProjects, buildAuditClientKey, listAuditWarehouseItems, createAuditWarehouseItem, updateAuditWarehouseItem, deleteAuditWarehouseItem, syncAuditWarehouseItemFromClient, syncAuditWarehouseDischargeDate, subscribeAuditWarehouseEvents, listAuditSystemWarehouseItems, createAuditSystemWarehouseItem, updateAuditSystemWarehouseItem, deleteAuditSystemWarehouseItem, subscribeAuditSystemWarehouseEvents, subscribeConfirmProjectsRealtime, syncConfirmProjectsFromGSheet } from './api.js';
 import { cleanHeaderString, findWarehouseCol, formatLocalYMD, parseWarehouseDate, hasValidDischargeDate, formatFeeSheetStatus, parseStorageInfo, calculateClientStorage, parseDespachoCopyInfo, calculateClientDespachoCopy } from './warehouseStorage.js?v=20261112_01';
 
 const DESPACHO_DEFAULT_PRICE_KEY = 'despacho_copy_default_price';
@@ -5532,8 +5532,10 @@ window.saveContactNote = saveContactNote;
 
 export function toggleConfirmArmazem(mode) {
     const confirmTab = document.getElementById('btn-tab-confirm');
+    const descargaTab = document.getElementById('btn-tab-descarga');
     const armazemTab = document.getElementById('btn-tab-armazem');
     const confirmContent = document.getElementById('confirm-client-orders');
+    const descargaContent = document.getElementById('descarga-client-details');
     const armazemContent = document.getElementById('armazem-client-details');
     const bulkPanel = document.getElementById('btn-toggle-bulk-actions');
     const bulkContent = document.getElementById('confirm-bulk-actions-panel');
@@ -5544,22 +5546,30 @@ export function toggleConfirmArmazem(mode) {
     const sideSuportes = document.getElementById('confirm-side-suportes');
     const paymentInfoContainer = document.getElementById('payment-info-container');
 
-    if (mode === 'confirm') {
-        confirmTab.classList.add('bg-white', 'text-slate-800', 'shadow-sm');
-        confirmTab.classList.remove('bg-transparent', 'text-slate-400');
-        if (armazemTab) {
-            armazemTab.classList.remove('bg-white', 'text-slate-800', 'shadow-sm');
-            armazemTab.classList.add('bg-transparent', 'text-slate-400');
+    const setTabActive = (el, active) => {
+        if (!el) return;
+        if (active) {
+            el.classList.add('bg-white', 'text-slate-800', 'shadow-sm');
+            el.classList.remove('bg-transparent', 'text-slate-400');
+        } else {
+            el.classList.remove('bg-white', 'text-slate-800', 'shadow-sm');
+            el.classList.add('bg-transparent', 'text-slate-400');
         }
+    };
 
-        confirmContent.classList.remove('hidden');
-        armazemContent.classList.add('hidden');
+    setTabActive(confirmTab, mode === 'confirm');
+    setTabActive(descargaTab, mode === 'descarga');
+    setTabActive(armazemTab, mode === 'armazem');
+
+    if (mode === 'confirm') {
+        confirmContent?.classList.remove('hidden');
+        descargaContent?.classList.add('hidden');
+        armazemContent?.classList.add('hidden');
         if (bulkPanel) bulkPanel.style.display = '';
         closeBulkActionsPanel();
         if (paymentInfoContainer) paymentInfoContainer.classList.remove('hidden');
         const role = (pb.authStore.model?.role || 'USER').toUpperCase();
         const isAdmin = role === 'ADMIN';
-        const isAdminOrL2 = role === 'ADMIN' || role === 'USER_L2';
         const addArticleBtn = document.getElementById('btn-add-confirm-article');
         if (addArticleBtn) {
             if (isAdmin) addArticleBtn.classList.remove('hidden');
@@ -5599,16 +5609,36 @@ export function toggleConfirmArmazem(mode) {
             mainCol.classList.remove('lg:col-span-4');
             mainCol.classList.add('lg:col-span-3');
         }
-    } else {
-        if (armazemTab) {
-            armazemTab.classList.add('bg-white', 'text-slate-800', 'shadow-sm');
-            armazemTab.classList.remove('bg-transparent', 'text-slate-400');
+    } else if (mode === 'descarga') {
+        confirmContent?.classList.add('hidden');
+        armazemContent?.classList.add('hidden');
+        descargaContent?.classList.remove('hidden');
+        if (bulkPanel) bulkPanel.style.display = 'none';
+        if (bulkContent) {
+            bulkContent.classList.add('hidden');
+            bulkContent.classList.remove('flex');
         }
-        confirmTab.classList.remove('bg-white', 'text-slate-800', 'shadow-sm');
-        confirmTab.classList.add('bg-transparent', 'text-slate-400');
+        if (paymentInfoContainer) paymentInfoContainer.classList.add('hidden');
+        const addArticleBtn = document.getElementById('btn-add-confirm-article');
+        if (addArticleBtn) addArticleBtn.classList.add('hidden');
+        if (summaryCards) summaryCards.style.display = 'none';
+        if (miniFreightBtn) miniFreightBtn.classList.add('hidden');
+        if (miniStorageBtn) miniStorageBtn.classList.add('hidden');
+        const badgeResponded = document.getElementById('badge-client-responded');
+        if (badgeResponded) badgeResponded.classList.add('hidden');
 
-        confirmContent.classList.add('hidden');
-        armazemContent.classList.remove('hidden');
+        // Expandir coluna principal para largura total na Descarga Física
+        if (sideSuportes) sideSuportes.classList.add('hidden');
+        if (mainCol) {
+            mainCol.classList.remove('lg:col-span-3');
+            mainCol.classList.add('lg:col-span-4');
+        }
+
+        renderDescargaFisicaDetails(window.currentActiveClient);
+    } else {
+        confirmContent?.classList.add('hidden');
+        descargaContent?.classList.add('hidden');
+        armazemContent?.classList.remove('hidden');
         if (bulkPanel) bulkPanel.style.display = 'none';
         if (bulkContent) {
             bulkContent.classList.add('hidden');
@@ -23405,3 +23435,529 @@ export function exportPickupSignatureListPDF() {
     }
 }
 window.exportPickupSignatureListPDF = exportPickupSignatureListPDF;
+
+// --- ABA DESCARGA FÍSICA (CONFERÊNCIA DE DESCARGA NO DETALHE DO CLIENTE) ---
+function getColLetterDescarga(colIndex) {
+    let letter = '';
+    let temp = colIndex;
+    while (temp >= 0) {
+        letter = String.fromCharCode((temp % 26) + 65) + letter;
+        temp = Math.floor(temp / 26) - 1;
+    }
+    return letter;
+}
+
+export function renderDescargaFisicaDetails(client) {
+    const container = document.getElementById('descarga-operations-container');
+    if (!container) return;
+
+    const activeClient = client || window.currentActiveClient;
+    if (!activeClient || !Array.isArray(activeClient.rows) || activeClient.rows.length === 0) {
+        container.innerHTML = `<div class="bg-slate-50 border border-slate-200 p-8 rounded-2xl text-center text-xs font-bold text-slate-400 uppercase">Nenhum dado de cliente carregado.</div>`;
+        return;
+    }
+
+    const columns = state.confirm?.columns || [];
+    const findCol = (targets, opts) => findWarehouseCol(columns, targets, opts);
+
+    const dischargeIdx = findCol(['DISCHARGE', 'DESCARGA', 'DESCARREGADO']);
+    if (dischargeIdx === -1) {
+        container.innerHTML = `
+            <div class="bg-teal-50/70 border border-teal-200 p-8 rounded-2xl text-center space-y-4">
+                <p class="text-xs font-bold text-teal-900 uppercase">Para registar a Descarga Física nesta folha, é necessário criar as colunas de Armazém (incluindo DISCHARGE) no Google Sheets.</p>
+                <button type="button" onclick="window.checkAndCreateWarehouseColumns()" class="bg-teal-600 hover:bg-teal-700 text-white text-[10px] font-black uppercase tracking-widest px-6 py-3 rounded-xl transition-all shadow-md active:scale-95 cursor-pointer">
+                    Criar Colunas de Armazém / Descarga
+                </button>
+            </div>
+        `;
+        return;
+    }
+
+    const orderNumIdx = findCol(['HF2', 'REF', 'REFERENCIA', 'ORDER NUMBER', 'ORDER NUM', 'ORDER', 'CONV', 'CONTENTOR', 'Nº HF2', 'Nº ORDEM']);
+    const packagesIdx = findCol(['PACKAGES', 'PKGS', 'PKG', 'VOLUMES', 'VOLUME', 'VOL', 'QUANTIDADE', 'QUANT', 'QTD'], { exclude: ['DESCRIPTION', 'DESCRICAO', 'CARGO'] });
+    const cargoDescIdx = findCol(['CARGO DESCRIPTION', 'DESCRIPTION', 'DESCRICAO', 'CARGO', 'MERCADORIA', 'GOODS']);
+    const cbmIdx = findCol(['CBM', 'M3'], { exclude: ['UNIT', 'DUTY', 'FREIGHT', 'RATE'] });
+    const obsIdx = findCol(['NOTA ARMAZEM', 'OBS ARMAZEM', 'NOTA CONTACTO', 'OBS', 'OBSERVACOES', 'OBSERVATION', 'REMARK', 'NOTES']);
+
+    const role = (pb.authStore.model?.role || 'USER').toUpperCase();
+    const isAdmin = role === 'ADMIN';
+    const canSetDischargeDate = role === 'ADMIN' || role === 'USER_L2';
+    const currentDischargeDate = state.confirm?.dischargeDate || '';
+    const hasDischargeDate = hasValidDischargeDate(currentDischargeDate);
+
+    let totalExpected = 0;
+    let totalReceived = 0;
+    let totalMissing = 0;
+    let conferredRows = 0;
+
+    const parsedRows = activeClient.rows.map(r => {
+        const row = r.originalRow || [];
+        const refVal = orderNumIdx !== -1 ? String(row[orderNumIdx] || '').trim() : '—';
+        const cargoVal = cargoDescIdx !== -1 ? String(row[cargoDescIdx] || '').trim() : '—';
+        const rawPkgs = packagesIdx !== -1 ? String(row[packagesIdx] || '').trim() : '';
+        let volExpected = parseFloat(rawPkgs.replace(/[^0-9.]+/g, '')) || 0;
+        if (volExpected === 0 && cargoVal) {
+            const m = cargoVal.match(/^(\d+)\s*[A-Za-z]/);
+            if (m) volExpected = parseInt(m[1], 10) || 0;
+        }
+        const cbmVal = cbmIdx !== -1 ? (parseFloat(String(row[cbmIdx] || '').replace(',', '.').replace(/[^0-9.-]+/g, '')) || 0) : 0;
+        const rawDisch = String(row[dischargeIdx] ?? '').trim();
+        const hasDisch = rawDisch !== '';
+        const receivedVal = hasDisch ? (parseFloat(rawDisch.replace(/[^0-9.]+/g, '')) || 0) : null;
+        const obsVal = obsIdx !== -1 ? String(row[obsIdx] || '').trim() : '';
+
+        totalExpected += volExpected;
+        if (hasDisch) {
+            conferredRows += 1;
+            totalReceived += receivedVal;
+            if (receivedVal < volExpected) totalMissing += (volExpected - receivedVal);
+        }
+
+        return {
+            originalIndex: r.originalIndex,
+            refVal: refVal || '—',
+            cargoVal: cargoVal || '—',
+            volExpected,
+            cbmVal,
+            hasDisch,
+            receivedVal,
+            obsVal
+        };
+    });
+
+    const isDischargeSaved = parsedRows.length > 0 && conferredRows === parsedRows.length;
+    const isLockedForUser = isDischargeSaved && !isAdmin;
+
+    const missingBadgeCls = totalMissing > 0
+        ? 'bg-rose-50 border-rose-200 text-rose-700'
+        : (isDischargeSaved
+            ? 'bg-emerald-50 border-emerald-200 text-emerald-700'
+            : 'bg-amber-50 border-amber-200 text-amber-700');
+
+    const missingBadgeTxt = totalMissing > 0
+        ? `⚠️ ${totalMissing} VOL em Falta`
+        : (isDischargeSaved
+            ? '✅ Descarga Gravada'
+            : `⏳ ${conferredRows}/${parsedRows.length} Conferida(s)`);
+
+    const rowsHtml = parsedRows.map(pr => {
+        const inputVal = pr.hasDisch ? pr.receivedVal : '';
+        let statusPill = '<span class="px-2 py-0.5 rounded-full text-[9px] font-black uppercase bg-slate-100 text-slate-500 border border-slate-200">Pendente</span>';
+        if (pr.hasDisch) {
+            if (pr.receivedVal < pr.volExpected) {
+                statusPill = `<span class="px-2 py-0.5 rounded-full text-[9px] font-black uppercase bg-rose-100 text-rose-700 border border-rose-200">⚠️ Falta (-${pr.volExpected - pr.receivedVal})</span>`;
+            } else {
+                statusPill = '<span class="px-2 py-0.5 rounded-full text-[9px] font-black uppercase bg-emerald-100 text-emerald-700 border border-emerald-200">✅ OK</span>';
+            }
+        }
+
+        const disAttr = isLockedForUser ? 'disabled' : '';
+
+        return `
+            <tr data-descarga-row="${pr.originalIndex}" data-expected="${pr.volExpected}" class="hover:bg-teal-50/30 transition-colors">
+                <td class="px-3 py-3 font-mono text-[11px] font-black text-slate-800 whitespace-nowrap">${pr.refVal}</td>
+                <td class="px-3 py-3 text-[11px] font-semibold text-slate-700">${pr.cargoVal}</td>
+                <td class="px-3 py-3 text-center font-black text-slate-900 text-xs">${pr.volExpected}</td>
+                <td class="px-3 py-3 text-center text-[11px] font-bold text-slate-500">${pr.cbmVal > 0 ? pr.cbmVal.toFixed(2) : '—'}</td>
+                <td class="px-3 py-3">
+                    <div class="flex items-center justify-center gap-1">
+                        <button type="button" ${disAttr} onclick="window.adjustDescargaRowQty(${pr.originalIndex}, -1)" class="w-7 h-7 rounded-lg bg-slate-100 hover:bg-slate-200 disabled:opacity-40 disabled:pointer-events-none text-slate-700 font-black text-sm cursor-pointer">−</button>
+                        <input type="number" min="0" step="1" ${disAttr} id="input-descarga-qty-${pr.originalIndex}" value="${inputVal}" placeholder="${pr.volExpected}" oninput="window.refreshDescargaRowBadge(${pr.originalIndex})" class="w-16 h-7 text-center bg-white disabled:bg-slate-100 disabled:text-slate-500 border border-slate-300 focus:border-teal-500 rounded-lg text-xs font-black text-slate-900 outline-none">
+                        <button type="button" ${disAttr} onclick="window.adjustDescargaRowQty(${pr.originalIndex}, 1)" class="w-7 h-7 rounded-lg bg-slate-100 hover:bg-slate-200 disabled:opacity-40 disabled:pointer-events-none text-slate-700 font-black text-sm cursor-pointer">+</button>
+                        <button type="button" ${disAttr} onclick="window.setDescargaRowOk(${pr.originalIndex}, ${pr.volExpected})" class="px-2 h-7 rounded-lg bg-emerald-100 hover:bg-emerald-200 disabled:opacity-40 disabled:pointer-events-none text-emerald-800 text-[9px] font-black uppercase cursor-pointer" title="Igualar ao esperado">OK</button>
+                    </div>
+                </td>
+                <td id="badge-descarga-row-${pr.originalIndex}" class="px-3 py-3 text-center whitespace-nowrap">${statusPill}</td>
+                <td class="px-3 py-3">
+                    <input type="text" id="input-descarga-obs-${pr.originalIndex}" value="${pr.obsVal.replace(/"/g, '&quot;')}" placeholder="Avaria / nota..." ${(obsIdx === -1 || isLockedForUser) ? 'disabled' : ''} class="w-full min-w-[130px] h-7 px-2 bg-slate-50 focus:bg-white border border-slate-200 focus:border-teal-500 rounded-lg text-[10px] font-semibold text-slate-700 outline-none disabled:opacity-50">
+                </td>
+            </tr>
+        `;
+    }).join('');
+
+    const footerActionHtml = !isDischargeSaved
+        ? `<button type="button" id="btn-save-descarga-fisica" onclick="window.saveClientDescargaFisica(false)" class="h-9 px-5 bg-teal-600 hover:bg-teal-700 text-white rounded-xl text-[10px] font-black uppercase tracking-wider shadow-sm cursor-pointer transition-all active:scale-95">💾 Gravar Conferência</button>`
+        : (isAdmin
+            ? `<button type="button" id="btn-update-descarga-fisica" onclick="window.saveClientDescargaFisica(false)" class="h-9 px-5 bg-indigo-600 hover:bg-indigo-700 text-white rounded-xl text-[10px] font-black uppercase tracking-wider shadow-sm cursor-pointer transition-all active:scale-95">🔄 Atualizar</button>`
+            : `<span class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-slate-100 border border-slate-200 text-slate-500 text-[10px] font-black uppercase">🔒 Conferência Gravada (Apenas ADMIN pode atualizar)</span>`);
+
+    container.innerHTML = `
+        <!-- Cabeçalho da Descarga -->
+        <div class="bg-white border border-slate-200 rounded-2xl p-5 shadow-xs space-y-4">
+            <div class="flex flex-wrap items-center justify-between gap-3">
+                <div>
+                    <div class="flex items-center gap-2 flex-wrap">
+                        <span class="px-2.5 py-0.5 rounded-full bg-teal-100 text-teal-800 border border-teal-200 text-[9px] font-black uppercase tracking-wider">📥 Descarga</span>
+                        <span class="px-2.5 py-0.5 rounded-full border text-[9px] font-black uppercase ${missingBadgeCls}">${missingBadgeTxt}</span>
+                    </div>
+                    <h3 class="text-base font-black text-slate-900 uppercase mt-1.5">
+                        ${activeClient.name || 'Cliente'} ${activeClient.idCode ? `<span class="text-slate-400 font-bold text-xs">(#${activeClient.idCode})</span>` : ''}
+                    </h3>
+                    <p class="text-[11px] font-semibold text-slate-500 mt-0.5">
+                        Data de Descarga do Contentor:
+                        <strong class="text-slate-800">${hasDischargeDate ? formatDateDisplay(currentDischargeDate) : 'Ainda não definida'}</strong>
+                        ${!hasDischargeDate && canSetDischargeDate ? `
+                            <button type="button" onclick="window.setProjectDischargeDateTodayFromDescarga()" class="ml-2 px-2.5 py-0.5 rounded-lg bg-teal-600 hover:bg-teal-700 text-white text-[9px] font-black uppercase cursor-pointer">
+                                📅 Definir Hoje
+                            </button>
+                        ` : ''}
+                    </p>
+                </div>
+
+                <div class="flex flex-wrap items-center gap-2">
+                    ${!isDischargeSaved ? `
+                    <button type="button" onclick="window.saveClientDescargaFisica(true)" class="h-9 px-3.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-[10px] font-black uppercase tracking-wider shadow-xs cursor-pointer transition-all active:scale-95">
+                        ✅ Tudo OK (${totalExpected} VOL)
+                    </button>
+                    ` : ''}
+                    <label class="h-9 px-3 bg-amber-500 hover:bg-amber-600 text-white rounded-xl text-[10px] font-black uppercase tracking-wider shadow-xs cursor-pointer transition-all inline-flex items-center gap-1.5">
+                        <span>📷 Foto Descarga / Avaria</span>
+                        <input type="file" accept="image/*" multiple class="hidden" onchange="window.uploadDescargaDamagePhoto(this)">
+                    </label>
+                    <button type="button" onclick="ui.exportDischargeListPDF()" class="h-9 px-3 bg-slate-800 hover:bg-black text-white rounded-xl text-[10px] font-black uppercase tracking-wider shadow-xs cursor-pointer transition-all">
+                        📄 PDF Descarga
+                    </button>
+                </div>
+            </div>
+
+            <!-- KPIs da Conferência -->
+            <div class="grid grid-cols-3 gap-3 pt-2 border-t border-slate-100">
+                <div class="bg-slate-50 border border-slate-200/80 rounded-xl p-3 text-center">
+                    <span class="text-[9px] font-black uppercase text-slate-400 block">Esperado (VOL)</span>
+                    <span class="text-xl font-black text-slate-900">${totalExpected}</span>
+                </div>
+                <div class="bg-teal-50/70 border border-teal-200/80 rounded-xl p-3 text-center">
+                    <span class="text-[9px] font-black uppercase text-teal-700 block">Recebido (DISCHARGE)</span>
+                    <span class="text-xl font-black text-teal-800">${totalReceived}</span>
+                </div>
+                <div class="${totalMissing > 0 ? 'bg-rose-50 border-rose-200' : 'bg-emerald-50/70 border-emerald-200'} border rounded-xl p-3 text-center">
+                    <span class="text-[9px] font-black uppercase ${totalMissing > 0 ? 'text-rose-700' : 'text-emerald-700'} block">Faltas</span>
+                    <span class="text-xl font-black ${totalMissing > 0 ? 'text-rose-700' : 'text-emerald-800'}">${totalMissing}</span>
+                </div>
+            </div>
+        </div>
+
+        <!-- Tabela de Conferência por REF / HF2 -->
+        <div class="bg-white border border-slate-200 rounded-2xl shadow-xs overflow-hidden">
+            <div class="overflow-x-auto">
+                <table class="w-full text-left border-collapse">
+                    <thead>
+                        <tr class="bg-slate-900 text-white text-[9.5px] font-black uppercase tracking-wider">
+                            <th class="px-3 py-3">REF / HF2</th>
+                            <th class="px-3 py-3">Descrição da Carga</th>
+                            <th class="px-3 py-3 text-center">VOL</th>
+                            <th class="px-3 py-3 text-center">CBM</th>
+                            <th class="px-3 py-3 text-center">QTD Recebida</th>
+                            <th class="px-3 py-3 text-center">Estado</th>
+                            <th class="px-3 py-3">Obs / Avaria</th>
+                        </tr>
+                    </thead>
+                    <tbody class="divide-y divide-slate-100">
+                        ${rowsHtml}
+                    </tbody>
+                </table>
+            </div>
+            <div class="px-4 py-3 bg-slate-50 border-t border-slate-200 flex items-center justify-between flex-wrap gap-2">
+                <span class="text-[10px] font-bold text-slate-500 uppercase">
+                    ${parsedRows.length} carga(s) • Grava automaticamente no Google Sheets, PocketBase e Auditoria
+                </span>
+                ${footerActionHtml}
+            </div>
+        </div>
+
+        <!-- Galeria de Fotos da Descarga / Avarias (Drive do Cliente) -->
+        <div id="descarga-photos-strip" class="bg-white border border-slate-200 rounded-2xl p-4 shadow-xs ${(state.confirm?.driveFiles || []).some(f => !String(f.mimeType || '').includes('folder') && /DESCARGA|AVARIA|FOTO|SAIDA/i.test(f.name || '')) ? '' : 'hidden'}">
+            <div class="flex items-center justify-between mb-3">
+                <span class="text-[10px] font-black uppercase tracking-wider text-slate-700">📷 Fotos Guardadas na Pasta do Cliente</span>
+                <span class="text-[9px] font-bold text-slate-400 uppercase">Google Drive</span>
+            </div>
+            <div class="flex flex-wrap gap-2.5">
+                ${(state.confirm?.driveFiles || [])
+                    .filter(f => !String(f.mimeType || '').includes('folder') && String(f.mimeType || '').startsWith('image/'))
+                    .map(f => `
+                        <a href="/api/google/drive/file/${f.id}" target="_blank" rel="noopener" class="group relative w-20 h-20 rounded-xl overflow-hidden border border-slate-200 bg-slate-100 block shadow-2xs" title="${String(f.name || '').replace(/"/g, '&quot;')}">
+                            <img src="/api/google/drive/file/${f.id}" alt="${String(f.name || '').replace(/"/g, '&quot;')}" class="w-full h-full object-cover group-hover:scale-105 transition-transform" loading="lazy">
+                        </a>
+                    `).join('')}
+            </div>
+        </div>
+    `;
+}
+window.renderDescargaFisicaDetails = renderDescargaFisicaDetails;
+
+export function refreshDescargaRowBadge(rowIndex) {
+    const tr = document.querySelector(`tr[data-descarga-row="${rowIndex}"]`);
+    const input = document.getElementById(`input-descarga-qty-${rowIndex}`);
+    const badgeCell = document.getElementById(`badge-descarga-row-${rowIndex}`);
+    if (!tr || !input || !badgeCell) return;
+
+    const expected = parseFloat(tr.dataset.expected || '0') || 0;
+    const raw = String(input.value ?? '').trim();
+    if (raw === '') {
+        badgeCell.innerHTML = '<span class="px-2 py-0.5 rounded-full text-[9px] font-black uppercase bg-slate-100 text-slate-500 border border-slate-200">Pendente</span>';
+        return;
+    }
+    const val = Math.max(0, parseFloat(raw) || 0);
+    if (val < expected) {
+        badgeCell.innerHTML = `<span class="px-2 py-0.5 rounded-full text-[9px] font-black uppercase bg-rose-100 text-rose-700 border border-rose-200">⚠️ Falta (-${expected - val})</span>`;
+    } else {
+        badgeCell.innerHTML = '<span class="px-2 py-0.5 rounded-full text-[9px] font-black uppercase bg-emerald-100 text-emerald-700 border border-emerald-200">✅ OK</span>';
+    }
+}
+window.refreshDescargaRowBadge = refreshDescargaRowBadge;
+
+export function adjustDescargaRowQty(rowIndex, delta) {
+    const tr = document.querySelector(`tr[data-descarga-row="${rowIndex}"]`);
+    const input = document.getElementById(`input-descarga-qty-${rowIndex}`);
+    if (!tr || !input) return;
+    const expected = parseFloat(tr.dataset.expected || '0') || 0;
+    const current = input.value === '' ? expected : (parseFloat(input.value) || 0);
+    input.value = String(Math.max(0, current + delta));
+    refreshDescargaRowBadge(rowIndex);
+}
+window.adjustDescargaRowQty = adjustDescargaRowQty;
+
+export function setDescargaRowOk(rowIndex, expected) {
+    const input = document.getElementById(`input-descarga-qty-${rowIndex}`);
+    if (!input) return;
+    input.value = String(expected);
+    refreshDescargaRowBadge(rowIndex);
+}
+window.setDescargaRowOk = setDescargaRowOk;
+
+export async function setProjectDischargeDateTodayFromDescarga() {
+    const role = (pb.authStore.model?.role || 'USER').toUpperCase();
+    if (role !== 'ADMIN' && role !== 'USER_L2') {
+        toast('Apenas USER_L2 ou ADMIN podem definir a Data de Descarga do Contentor.', 'warning');
+        return;
+    }
+    const projectId = state.confirm?.projectId;
+    if (!projectId) return;
+    const todayYmd = formatLocalYMD(new Date());
+    setLoader(true, 'A definir data de descarga...');
+    try {
+        await pb.collection('confirm_projects').update(projectId, { dischargeDate: todayYmd });
+        state.confirm.dischargeDate = todayYmd;
+        const proj = (state.confirm.projects || []).find(p => p.id === projectId);
+        if (proj) proj.dischargeDate = todayYmd;
+        if (state.confirm.sheetId) {
+            syncAuditWarehouseDischargeDate(state.confirm.sheetId, todayYmd).catch(() => {});
+        }
+        toast(`✅ Data de Descarga definida para ${formatDateDisplay(todayYmd)}!`, 'success');
+        renderDescargaFisicaDetails(window.currentActiveClient);
+    } catch (err) {
+        toast('Erro ao definir data de descarga: ' + err.message, 'error');
+    } finally {
+        setLoader(false);
+    }
+}
+window.setProjectDischargeDateTodayFromDescarga = setProjectDischargeDateTodayFromDescarga;
+
+export async function saveClientDescargaFisica(markAllOk = false) {
+    const activeClient = window.currentActiveClient;
+    if (!activeClient || !Array.isArray(activeClient.rows) || activeClient.rows.length === 0) return;
+
+    const columns = state.confirm?.columns || [];
+    const findCol = (targets, opts) => findWarehouseCol(columns, targets, opts);
+    const dischargeIdx = findCol(['DISCHARGE', 'DESCARGA', 'DESCARREGADO']);
+    const obsIdx = findCol(['NOTA ARMAZEM', 'OBS ARMAZEM', 'NOTA CONTACTO', 'OBS', 'OBSERVACOES', 'OBSERVATION', 'REMARK', 'NOTES']);
+
+    if (dischargeIdx === -1) {
+        toast('Coluna DISCHARGE não encontrada. Crie as colunas de armazém primeiro.', 'warning');
+        return;
+    }
+
+    const role = (pb.authStore.model?.role || 'USER').toUpperCase();
+    const isAdmin = role === 'ADMIN';
+    const alreadySaved = activeClient.rows.every(r => String((r.originalRow || [])[dischargeIdx] ?? '').trim() !== '');
+    if (alreadySaved && !isAdmin) {
+        toast('Esta conferência de descarga já foi gravada. Apenas um ADMIN pode atualizar.', 'warning');
+        return;
+    }
+
+    const sheetTitle = state.confirm?.sheetTitle || 'Sheet1';
+    const dischColLetter = getColLetterDescarga(dischargeIdx);
+    const obsColLetter = obsIdx !== -1 ? getColLetterDescarga(obsIdx) : null;
+
+    const batchUpdates = [];
+    let totalReceived = 0;
+    let totalExpected = 0;
+
+    for (const r of activeClient.rows) {
+        const tr = document.querySelector(`tr[data-descarga-row="${r.originalIndex}"]`);
+        const expected = parseFloat(tr?.dataset?.expected || '0') || 0;
+        const qtyInput = document.getElementById(`input-descarga-qty-${r.originalIndex}`);
+        const obsInput = document.getElementById(`input-descarga-obs-${r.originalIndex}`);
+
+        const qtyVal = markAllOk
+            ? expected
+            : (qtyInput && String(qtyInput.value).trim() !== '' ? Math.max(0, parseFloat(qtyInput.value) || 0) : expected);
+
+        totalReceived += qtyVal;
+        totalExpected += expected;
+
+        // Atualizar matriz em memória (state.confirm.data e currentActiveClient.rows)
+        const targetRow = state.confirm.data?.[r.originalIndex];
+        if (targetRow) {
+            while (targetRow.length <= dischargeIdx) targetRow.push('');
+            targetRow[dischargeIdx] = String(qtyVal);
+            r.originalRow = targetRow;
+        }
+
+        const sheetRowNum = r.originalIndex + 1;
+        batchUpdates.push({
+            range: `'${sheetTitle}'!${dischColLetter}${sheetRowNum}`,
+            values: [[String(qtyVal)]]
+        });
+
+        if (obsColLetter && obsInput) {
+            const obsVal = String(obsInput.value || '').trim();
+            if (targetRow) {
+                while (targetRow.length <= obsIdx) targetRow.push('');
+                targetRow[obsIdx] = obsVal;
+            }
+            batchUpdates.push({
+                range: `'${sheetTitle}'!${obsColLetter}${sheetRowNum}`,
+                values: [[obsVal]]
+            });
+        }
+    }
+
+    setLoader(true, 'A gravar conferência de descarga física...');
+    try {
+        if (state.confirm?.sheetId && batchUpdates.length > 0) {
+            await updateGSheetBatch(state.confirm.sheetId, batchUpdates);
+        }
+        await debouncedSyncToPocketBase(true);
+
+        if (state.confirm?.sheetId) {
+            emitConfirmEvent(state.confirm.sheetId, activeClient.rows[0]?.originalIndex || 0, 'WAREHOUSE_DISCHARGE', {
+                clientNo: activeClient.no,
+                clientName: activeClient.name,
+                received: totalReceived,
+                expected: totalExpected
+            }).catch(() => {});
+
+            logConfirmAudit(state.confirm.sheetId, activeClient.no, activeClient.name, 'DESCARGA_FISICA', {
+                received: totalReceived,
+                expected: totalExpected,
+                missing: Math.max(0, totalExpected - totalReceived)
+            }).catch(() => {});
+
+            syncAuditWarehouseItemFromClient(state.confirm.sheetId, {
+                idCode: activeClient.idCode,
+                name: activeClient.name,
+                qty2: totalReceived,
+                missing: Math.max(0, totalExpected - totalReceived)
+            }).catch(() => {});
+        }
+
+        toast(`✅ Descarga Física gravada: ${totalReceived}/${totalExpected} VOL conferido(s)!`, 'success');
+        renderDescargaFisicaDetails(activeClient);
+    } catch (err) {
+        console.error('[DESCARGA-FISICA] Erro ao gravar:', err);
+        toast('Erro ao gravar descarga física: ' + err.message, 'error');
+    } finally {
+        setLoader(false);
+    }
+}
+window.saveClientDescargaFisica = saveClientDescargaFisica;
+
+export async function uploadDescargaDamagePhoto(inputEl) {
+    const files = Array.from(inputEl?.files || []);
+    if (files.length === 0) return;
+
+    const client = window.currentActiveClient;
+    if (!client) {
+        toast('Nenhum cliente ativo selecionado.', 'warning');
+        return;
+    }
+
+    setLoader(true, `A guardar ${files.length} foto(s) no Google Drive...`);
+    try {
+        // 1. Descobrir ou criar a pasta do cliente no Drive
+        let parentId = document.getElementById('input-confirm-drive-id')?.value?.trim() || state.confirm?.activeClientFolderId || '';
+        let rootId = state.confirm?.folderId || '';
+        if (!rootId && state.confirm?.sheetId) {
+            const proj = (state.confirm.projects || []).find(p => p.sheetId === state.confirm.sheetId || p.id === state.confirm.projectId);
+            if (proj?.folderId) rootId = proj.folderId;
+        }
+
+        if (!parentId) {
+            if (!rootId) {
+                throw new Error('Pasta do projeto no Google Drive não configurada.');
+            }
+            const canonicalize = (str) => String(str || '')
+                .normalize('NFD')
+                .replace(/[\u0300-\u036f]/g, '')
+                .toUpperCase()
+                .replace(/[^A-Z0-9]/g, ' ')
+                .replace(/\s+/g, ' ')
+                .trim();
+
+            const cleanCode = String(client.no || '').split('.')[0].split(',')[0].trim();
+            const clientName = client.displayName || client.name || '';
+            const newFolderName = `${cleanCode} ${clientName}`.trim();
+            const idCodeNorm = canonicalize(client.idCode || '');
+            const comNoNorm = canonicalize(newFolderName);
+            const nomeNorm = canonicalize(clientName);
+
+            const existing = await listGDriveFiles(rootId, { updateState: false });
+            const folders = (existing || []).filter(f => f.mimeType === 'application/vnd.google-apps.folder');
+            let target = (idCodeNorm && folders.find(f => canonicalize(f.name) === idCodeNorm))
+                || (comNoNorm && folders.find(f => canonicalize(f.name) === comNoNorm))
+                || (nomeNorm && folders.find(f => canonicalize(f.name) === nomeNorm))
+                || folders.find(f => {
+                    const n = canonicalize(f.name);
+                    return (comNoNorm && n.includes(comNoNorm)) || (idCodeNorm && n.includes(idCodeNorm));
+                });
+
+            if (!target) {
+                target = await createGDriveFolder(newFolderName || client.idCode || 'Cliente', rootId);
+            }
+            parentId = target.id;
+            state.confirm.activeClientFolderId = parentId;
+            const driveInput = document.getElementById('input-confirm-drive-id');
+            if (driveInput) driveInput.value = parentId;
+        }
+
+        // 2. Upload de cada foto diretamente para o Drive
+        const uploadedList = [];
+        for (let i = 0; i < files.length; i++) {
+            const f = files[i];
+            const ext = (f.name.split('.').pop() || 'jpg').toLowerCase();
+            const safeTag = String(client.idCode || client.no || 'CLIENTE').replace(/[^a-zA-Z0-9_-]/g, '_');
+            const newName = `DESCARGA_${safeTag}_${Date.now()}_${i + 1}.${ext}`;
+            const renamed = new File([f], newName, { type: f.type || 'image/jpeg' });
+            const res = await uploadGDriveFile(renamed, parentId);
+            if (res && res.id) {
+                uploadedList.push(res);
+            }
+        }
+
+        // 3. Atualizar lista local de ficheiros do cliente + emitir evento em tempo real
+        const freshFiles = await listGDriveFiles(parentId, { updateState: true });
+        if (typeof renderDriveFiles === 'function') {
+            renderDriveFiles(freshFiles, parentId);
+        }
+        if (state.confirm?.sheetId && uploadedList.length > 0) {
+            emitConfirmEvent(state.confirm.sheetId, client.rows?.[0]?.originalIndex || 0, 'DRIVE_UPDATE', {
+                action: 'UPLOAD',
+                folderId: parentId,
+                fileName: uploadedList[0].name,
+                clientNo: String(client.no || '').trim(),
+                clientName: client.name || ''
+            }).catch(() => {});
+        }
+
+        toast(`✅ ${uploadedList.length} foto(s) guardada(s) na pasta do cliente no Google Drive!`, 'success');
+        renderDescargaFisicaDetails(client);
+    } catch (err) {
+        console.error('[DESCARGA-PHOTO] Erro ao carregar foto:', err);
+        toast('Erro ao guardar foto: ' + (err.message || err), 'error');
+    } finally {
+        if (inputEl) inputEl.value = '';
+        setLoader(false);
+    }
+}
+window.uploadDescargaDamagePhoto = uploadDescargaDamagePhoto;
