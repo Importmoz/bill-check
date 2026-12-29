@@ -23212,7 +23212,7 @@ export function exportPickupSignatureListPDF() {
                 cargoVal || '-',
                 volNum > 0 ? String(volNum) : (rawPkgs || '-'),
                 '', // DATA LEV.
-                '', // NOME / BI RECEPTOR
+                '', // CONTACTO
                 ''  // ASSINATURA
             );
             clientGroup.items.push(itemCells);
@@ -23228,7 +23228,7 @@ export function exportPickupSignatureListPDF() {
         const headCols = ['N.', 'ID CODE', 'CLIENTE'];
         if (hasPhone) headCols.push('CELULAR');
         if (hasRef) headCols.push('REF / HF2');
-        headCols.push('DESCRICAO DA CARGA', 'VOL', 'DATA LEV.', 'NOME / BI RECEPTOR', 'ASSINATURA');
+        headCols.push('DESCRICAO DA CARGA', 'VOL', 'DATA LEV.', 'CONTACTO', 'ASSINATURA');
 
         const totalCols = headCols.length;
         const subtotalLabelColSpan = 3 + (hasPhone ? 1 : 0) + (hasRef ? 1 : 0) + 1; // até antes de VOL
@@ -23345,8 +23345,8 @@ export function exportPickupSignatureListPDF() {
         colStyles[cIdx++] = { cellWidth: hasPhone ? 124 : 150 };                        // DESCRICAO
         colStyles[cIdx++] = { cellWidth: 32, halign: 'center', fontStyle: 'bold' };     // VOL
         colStyles[cIdx++] = { cellWidth: 58, halign: 'center' };                        // DATA LEV.
-        colStyles[cIdx++] = { cellWidth: 108 };                                         // NOME / BI RECEPTOR
-        colStyles[cIdx++] = { cellWidth: 'auto' };                                      // ASSINATURA (~128–190pt)
+        colStyles[cIdx++] = { cellWidth: 82, halign: 'center' };                        // CONTACTO
+        colStyles[cIdx++] = { cellWidth: 'auto' };                                      // ASSINATURA (~154–216pt)
 
         doc.autoTable({
             head: [headCols],
